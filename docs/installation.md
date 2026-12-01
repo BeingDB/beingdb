@@ -2,9 +2,9 @@
 
 ## Prebuilt binary (Linux)
 
-Each [release](https://github.com/beingdb/beingdb/releases) has a static
-`beingdb` binary for Linux on x86-64 and arm64. It needs no OCaml and no
-libraries:
+Each [release](https://github.com/beingdb/beingdb/releases) has a `beingdb`
+binary for Linux on x86-64 and arm64. It needs no OCaml and no extra libraries,
+only glibc 2.35 or later (Ubuntu 22.04, Debian 12 or newer):
 
 ```bash
 version=0.5.2

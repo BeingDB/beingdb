@@ -1,4 +1,4 @@
-# Build static Linux binaries of `beingdb` and publish them as a GitHub Release.
+# Build Linux binaries of `beingdb` and publish them as a GitHub Release.
 #
 #   git tag v0.5.2 && git push origin v0.5.2    build, test and publish the release
 #   Actions > Release > Run workflow            build and test only (binaries as run artifacts)
@@ -6,6 +6,11 @@
 # The tag must match (version ...) in dune-project. Projects that compile facts in
 # their own GitHub Actions (such as beingdb-chatbot-template) download these
 # binaries instead of building OCaml.
+#
+# Binaries are built on Ubuntu 22.04 with gmp, libev, OpenSSL, zstd and zlib linked
+# statically; only glibc is dynamic, so they run on glibc 2.35 or later (Ubuntu
+# 22.04+, Debian 12+). Alpine (musl) builds were tried: OCaml 5 there aborts with
+# "Failed to allocate signal stack" on some GitHub x86-64 runners.
 name: Release
 
 on:
@@ -22,8 +27,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: ubuntu-24.04, arch: x86_64 }
-          - { runner: ubuntu-24.04-arm, arch: arm64 }
+          - { runner: ubuntu-22.04, arch: x86_64 }
+          - { runner: ubuntu-22.04-arm, arch: arm64 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
@@ -39,20 +44,32 @@ jobs:
             exit 1
           fi
 
-      # Alpine (musl) links fully statically, so the binary runs on any Linux.
-      - name: Build a static binary in Alpine
+      - name: Install the system libraries
+        run: sudo apt-get install -y --no-install-recommends libgmp-dev libev-dev libssl-dev libzstd-dev zlib1g-dev libffi-dev pkg-config
+
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: 5.4.0
+
+      - run: opam install -y . --deps-only
+
+      # A directory holding only the .a files comes first on the library path, so the
+      # linker takes these libraries statically and everything else (glibc) dynamically.
+      - name: Build
         run: |
-          mkdir -m 777 out
-          docker run --rm -v "$PWD:/src:ro" -v "$PWD/out:/out" ocaml/opam:alpine-ocaml-5.4 sh -euc '
-            sudo apk add --no-cache gmp-dev gmp-static libev-dev openssl-dev openssl-libs-static zstd-dev zstd-static zlib-static libffi-dev file
-            cp -r /src /tmp/beingdb
-            cd /tmp/beingdb
-            opam install -y . --deps-only
-            OCAMLPARAM="_,ccopt=-static" opam exec -- dune build --release bin/main.exe
-            file _build/default/bin/main.exe
-            file _build/default/bin/main.exe | grep -Eq "statically linked|static-pie linked"
-            cp _build/default/bin/main.exe /out/beingdb
-          '
+          static="$RUNNER_TEMP/static-libs"
+          mkdir -p "$static"
+          libdir="/usr/lib/$(gcc -print-multiarch)"
+          for lib in gmp ev ssl crypto zstd z; do ln -sf "$libdir/lib$lib.a" "$static/"; done
+          # libcrypto.a needs zlib after it on the link line.
+          OCAMLPARAM="_,ccopt=-L$static,cclib=-lz" opam exec -- dune build --release bin/main.exe
+          ldd _build/default/bin/main.exe
+          if ldd _build/default/bin/main.exe | grep -E 'lib(gmp|ev|ssl|crypto|zstd|z)\.so'; then
+            echo "::error::a library above was linked dynamically"
+            exit 1
+          fi
+          mkdir -p out
+          cp _build/default/bin/main.exe out/beingdb
 
       - name: Test the binary on the runner
         env:
