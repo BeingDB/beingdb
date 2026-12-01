@@ -1,6 +1,21 @@
 # Installation
 
-## Linux (Ubuntu/Debian)
+## Prebuilt binary (Linux)
+
+Each [release](https://github.com/beingdb/beingdb/releases) has a static
+`beingdb` binary for Linux on x86-64 and arm64. It needs no OCaml and no
+libraries:
+
+```bash
+version=0.5.2
+arch=x86_64    # or arm64
+curl -fsSL "https://github.com/beingdb/beingdb/releases/download/v$version/beingdb-$version-linux-$arch.tar.gz" | tar xz
+./beingdb-$version-linux-$arch/beingdb --version
+```
+
+The release's `SHA256SUMS` file lists each archive's checksum.
+
+## Build from source: Linux (Ubuntu/Debian)
 
 ```bash
 # Install OCaml and opam
@@ -25,7 +40,7 @@ dune build --release
 dune install
 ```
 
-## macOS
+## Build from source: macOS
 
 ```bash
 # Install dependencies via Homebrew

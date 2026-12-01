@@ -1,0 +1,98 @@
+# Build static Linux binaries of `beingdb` and publish them as a GitHub Release.
+#
+#   git tag v0.5.2 && git push origin v0.5.2    build, test and publish the release
+#   Actions > Release > Run workflow            build and test only (binaries as run artifacts)
+#
+# The tag must match (version ...) in dune-project. Projects that compile facts in
+# their own GitHub Actions (such as beingdb-chatbot-template) download these
+# binaries instead of building OCaml.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: x86_64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the version
+        id: version
+        run: |
+          version=$(sed -n 's/^(version \(.*\))$/\1/p' dune-project)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match (version $version) in dune-project"
+            exit 1
+          fi
+
+      # Alpine (musl) links fully statically, so the binary runs on any Linux.
+      - name: Build a static binary in Alpine
+        run: |
+          mkdir -m 777 out
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/out:/out" ocaml/opam:alpine-ocaml-5.4 sh -euc '
+            sudo apk add --no-cache gmp-dev libev-dev openssl-dev openssl-libs-static zstd-dev zstd-static zlib-static libffi-dev file
+            cp -r /src /tmp/beingdb
+            cd /tmp/beingdb
+            opam install -y . --deps-only
+            OCAMLPARAM="_,ccopt=-static" opam exec -- dune build --release bin/main.exe
+            file _build/default/bin/main.exe
+            file _build/default/bin/main.exe | grep -q "statically linked"
+            cp _build/default/bin/main.exe /out/beingdb
+          '
+
+      - name: Test the binary on the runner
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          test "$(out/beingdb --version)" = "$VERSION"
+          mkdir -p "$RUNNER_TEMP/facts"
+          printf '%%! written_by(Book, Author)\n%% A book and its author.\nwritten_by(emma, jane_austen).\n' > "$RUNNER_TEMP/facts/written_by.pl"
+          out/beingdb import --input "$RUNNER_TEMP/facts" --git "$RUNNER_TEMP/git_store"
+          out/beingdb compile --git "$RUNNER_TEMP/git_store" --pack "$RUNNER_TEMP/pack_store"
+          out/beingdb export --pack "$RUNNER_TEMP/pack_store" -o "$RUNNER_TEMP/facts.browser.json"
+          grep -q '"format":"beingdb-logical-pack-view"' "$RUNNER_TEMP/facts.browser.json"
+
+      - name: Package
+        env:
+          NAME: beingdb-${{ steps.version.outputs.version }}-linux-${{ matrix.arch }}
+        run: |
+          mkdir -p "pkg/$NAME"
+          cp out/beingdb LICENSE README.md "pkg/$NAME/"
+          tar -C pkg -czf "$NAME.tar.gz" "$NAME"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: beingdb-*.tar.gz
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+
+      - run: sha256sum beingdb-*.tar.gz > SHA256SUMS && cat SHA256SUMS
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" beingdb-*.tar.gz SHA256SUMS --repo "$GITHUB_REPOSITORY" --title "BeingDB $GITHUB_REF_NAME" --generate-notes --verify-tag

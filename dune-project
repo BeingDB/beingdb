@@ -1,6 +1,6 @@
 (lang dune 3.7)
 (name beingdb)
-(version 0.5.1)
+(version 0.5.2)
 
 (generate_opam_files true)
 
