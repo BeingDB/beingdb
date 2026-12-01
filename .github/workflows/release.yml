@@ -19,6 +19,7 @@ permissions:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { runner: ubuntu-24.04, arch: x86_64 }
@@ -43,7 +44,7 @@ jobs:
         run: |
           mkdir -m 777 out
           docker run --rm -v "$PWD:/src:ro" -v "$PWD/out:/out" ocaml/opam:alpine-ocaml-5.4 sh -euc '
-            sudo apk add --no-cache gmp-dev libev-dev openssl-dev openssl-libs-static zstd-dev zstd-static zlib-static libffi-dev file
+            sudo apk add --no-cache gmp-dev gmp-static libev-dev openssl-dev openssl-libs-static zstd-dev zstd-static zlib-static libffi-dev file
             cp -r /src /tmp/beingdb
             cd /tmp/beingdb
             opam install -y . --deps-only
