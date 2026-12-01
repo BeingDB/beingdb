@@ -50,7 +50,7 @@ jobs:
             opam install -y . --deps-only
             OCAMLPARAM="_,ccopt=-static" opam exec -- dune build --release bin/main.exe
             file _build/default/bin/main.exe
-            file _build/default/bin/main.exe | grep -q "statically linked"
+            file _build/default/bin/main.exe | grep -Eq "statically linked|static-pie linked"
             cp _build/default/bin/main.exe /out/beingdb
           '
 
