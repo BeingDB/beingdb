@@ -74,9 +74,10 @@ Installation provides the `beingdb` command:
 - `beingdb repl` - Interactive query REPL against a pack store
 - `beingdb export` - Export a pack store for querying in a web browser ([beingdb-wasm](https://github.com/beingdb/beingdb-wasm))
 
-Each command is also installed as a standalone binary (`beingdb-clone`,
-`beingdb-compile`, `beingdb-serve`, ...), which the Docker image uses.
-`beingdb COMMAND --help` describes each command's options.
+A build from source also installs each command as a separate program
+(`beingdb-clone`, `beingdb-compile`, `beingdb-serve`, ...); the prebuilt
+binary has only `beingdb`. `beingdb COMMAND --help` describes each command's
+options.
 
 ## Troubleshooting
 
