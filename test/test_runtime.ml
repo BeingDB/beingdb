@@ -126,6 +126,28 @@ let test_range_type_errors () =
   | Ok r -> Alcotest.(check (list string)) "join filters before the comparison" [ "G=g1;V=5" ] (binding_strings r)
   | Error e -> Alcotest.fail e
 
+(* Index lookups and row filters must agree, whichever plan is chosen:
+   with a join, [mixed] runs first through the range index on V. *)
+let test_comparison_plan_independent () =
+  let s =
+    Memory_store.of_facts
+      [
+        Fact.make "pick" [ Value.Atom "chosen" ];
+        Fact.make "pick_dated" [ Value.Atom "dated" ];
+        Fact.make "mixed" [ Value.Atom "chosen"; Value.Integer 5L ];
+        Fact.make "mixed" [ Value.Atom "chosen"; Value.String "unknown" ];
+        Fact.make "mixed" [ Value.Atom "dated"; mkdate 2020 1 1 ];
+      ]
+  in
+  let rows text = match execute_core ~store:s text with Ok r -> Ok (binding_strings r) | Error _ -> Error () in
+  List.iter
+    (fun text -> Alcotest.(check (result (list string) unit)) text (Ok [ "V=5" ]) (rows text))
+    [ "mixed(chosen, V), V > 1"; "mixed(chosen, V), V between 1 and 9"; "mixed(chosen, V), 1 < V" ];
+  Alcotest.(check (result (list string) unit)) "through a join" (Ok [ "G=chosen;V=5" ]) (rows "pick(G), mixed(G, V), V > 1");
+  Alcotest.(check (result (list string) unit)) "date vs integer still an error (direct)" (Error ()) (rows "mixed(dated, V), V > 1");
+  Alcotest.(check (result (list string) unit)) "date vs integer still an error (join)" (Error ())
+    (rows "pick_dated(G), mixed(G, V), V > 1")
+
 let test_year_integer_extremes () =
   Alcotest.(check (list string)) "no year exceeds max int64" [] (binding_strings (core "born(P, Y), Y > 9223372036854775807"));
   Alcotest.(check bool) "year < max int64" true
@@ -342,7 +364,13 @@ let test_comparison_only_variables () =
   Alcotest.(check (list string)) "compared, never bound" [ "unbound_comparison_variable" ]
     (dsl_errors "find P\nwhere\n  person(P)\n  Y = P\n");
   Alcotest.(check (list string)) "bound inside not: only the existing negation rule applies" [ "unsafe_negation" ]
-    (dsl_errors "find P\nwhere\n  person(P)\n  not\n    born(P, Y)\n    Y < 1900\n")
+    (dsl_errors "find P\nwhere\n  person(P)\n  not\n    born(P, Y)\n    Y < 1900\n");
+  Alcotest.(check (list string)) "bound only in a sibling branch" [ "unbound_comparison_variable" ]
+    (dsl_errors "find P\nwhere\n  person(P)\n  either\n    born(P, Y)\n  or\n    Y = P\n");
+  Alcotest.(check (list string)) "bound only by an optional" [ "unbound_comparison_variable" ]
+    (dsl_errors "find P\nwhere\n  person(P)\n  Y > 1900\n  optional\n    born(P, Y)\n");
+  Alcotest.(check (list string)) "bound in its own branch" []
+    (dsl_errors "find P\nwhere\n  person(P)\n  either\n    born(P, Y)\n    Y > 1900\n  or\n    born(P, Y)\n")
 
 let test_count_syntax_and_errors () =
   Alcotest.(check (list string)) "case and spacing" [ "A=alice,count(W)=2" ]
@@ -496,6 +524,7 @@ let () =
         [
           Alcotest.test_case "range query" `Quick test_range_query;
           Alcotest.test_case "range type errors" `Quick test_range_type_errors;
+          Alcotest.test_case "comparison independent of plan" `Quick test_comparison_plan_independent;
           Alcotest.test_case "year vs integer extremes" `Quick test_year_integer_extremes;
           Alcotest.test_case "join" `Quick test_join;
           Alcotest.test_case "bindings" `Quick test_bindings;

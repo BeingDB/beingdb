@@ -179,6 +179,12 @@ let order_compare a b =
   | Instant a, Instant b -> Ok (Calendar.compare_instant a b)
   | _ -> order_error a b
 
+let filter_compare a b =
+  match order_compare a b with
+  | Ok c -> Ok (Some c)
+  | Error _ when not (is_ordered_type a && is_ordered_type b) -> Ok None
+  | Error e -> Error e
+
 (** Must mirror the type combinations handled by {!order_compare} above
     (kept in sync manually; there is no sample value available here to
     dispatch on, only type names). *)

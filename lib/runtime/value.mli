@@ -78,6 +78,13 @@ val sortable_string : t -> string option
     excluded rather than treated as an error). *)
 val is_ordered_type : t -> bool
 
+(** The rule every ordering comparison in a query uses (index lookups and
+    row filters alike): [Ok (Some c)] when the values can be ordered,
+    [Ok None] when either has a type with no order (such as a string, so
+    the row simply does not match), and [Error] for two ordered types
+    that cannot be compared (such as a date and an integer). *)
+val filter_compare : t -> t -> (int option, string) result
+
 (** Index key: a bounded-length string safe to use as a storage path
     segment. Uses {!sortable_string} when available (for ordered types),
     otherwise {!canonical_string}. Long strings are hashed to keep index

@@ -304,8 +304,14 @@ against a `year`-typed variable (e.g.
 promotes to `decimal`. It is narrow: it never applies to `date` or
 `year_month`.
 
-An incompatible comparison raises a descriptive error rather than
-silently filtering, for example:
+Range lookups and row filters apply one rule, `Value.filter_compare`,
+so a query gives the same answer whichever access path the planner
+chooses: a value of a non-ordered type never satisfies an ordering
+comparison (the row is left out), while two ordered but incompatible
+types are an error.
+
+An incompatible comparison between two ordered types raises a
+descriptive error rather than silently filtering, for example:
 
 ```
 Cannot compare a date with an integer.

@@ -79,9 +79,10 @@ let within_bounds ~lower ~upper v =
     match bound_opt with
     | None -> Ok true
     | Some (bound, inclusive) -> (
-        match Value.order_compare v bound with
-        | Ok c -> Ok (cmp_ok inclusive c)
-        | Error e -> if Value.is_ordered_type v then Error e else Ok false)
+        match Value.filter_compare v bound with
+        | Ok (Some c) -> Ok (cmp_ok inclusive c)
+        | Ok None -> Ok false
+        | Error e -> Error e)
   in
   match (check lower (fun incl c -> if incl then c >= 0 else c > 0), check upper (fun incl c -> if incl then c <= 0 else c < 0)) with
   | Ok true, Ok true -> Ok true

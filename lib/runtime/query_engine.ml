@@ -34,22 +34,26 @@ let evaluate_clause bindings (clause : Query_ast.clause) =
       match (resolve_term bindings left, resolve_term bindings right) with
       | Error e, _ | _, Error e -> Error e
       | Ok l, Ok r -> (
+          let ordered satisfies =
+            match Value.filter_compare l r with Ok (Some c) -> Ok (satisfies c) | Ok None -> Ok false | Error e -> Error e
+          in
           match operator with
           | Query_ast.Eq -> Ok (Value.equal l r)
           | Query_ast.Ne -> Ok (not (Value.equal l r))
-          | Query_ast.Lt -> ( match Value.order_compare l r with Ok c -> Ok (c < 0) | Error e -> Error e)
-          | Query_ast.Le -> ( match Value.order_compare l r with Ok c -> Ok (c <= 0) | Error e -> Error e)
-          | Query_ast.Gt -> ( match Value.order_compare l r with Ok c -> Ok (c > 0) | Error e -> Error e)
-          | Query_ast.Ge -> ( match Value.order_compare l r with Ok c -> Ok (c >= 0) | Error e -> Error e)
+          | Query_ast.Lt -> ordered (fun c -> c < 0)
+          | Query_ast.Le -> ordered (fun c -> c <= 0)
+          | Query_ast.Gt -> ordered (fun c -> c > 0)
+          | Query_ast.Ge -> ordered (fun c -> c >= 0)
           | Query_ast.Contains -> (
               match r with Value.String pattern -> Ok (Value.contains_text l pattern) | _ -> Error "'contains' needs a quoted string")))
   | Query_ast.Between { value; lower; upper } -> (
       match (resolve_term bindings value, resolve_term bindings lower, resolve_term bindings upper) with
       | Error e, _, _ | _, Error e, _ | _, _, Error e -> Error e
       | Ok v, Ok lo, Ok hi -> (
-          match (Value.order_compare v lo, Value.order_compare v hi) with
-          | Ok c1, Ok c2 -> Ok (c1 >= 0 && c2 <= 0)
-          | Error e, _ | _, Error e -> Error e))
+          match (Value.filter_compare v lo, Value.filter_compare v hi) with
+          | Ok (Some c1), Ok (Some c2) -> Ok (c1 >= 0 && c2 <= 0)
+          | Error e, _ | _, Error e -> Error e
+          | Ok _, Ok _ -> Ok false))
 
 let evaluate_post_filters bindings post_filters =
   let rec go = function

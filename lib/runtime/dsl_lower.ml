@@ -34,38 +34,59 @@ let rec positive_variables clauses =
       | Alternatives branches -> List.concat_map positive_variables branches)
     clauses
 
-(** Variables any pattern mentions, including inside [Negation] (whose
-    own comparisons may use them). *)
-let rec pattern_variables clauses =
+let pattern_vars arguments = List.filter_map (function Query_ast.Variable v -> Some v | _ -> None) arguments
+
+(** Variables every row of a group binds: its own patterns, plus those
+    bound by every branch of an [either]. An [optional] may leave its
+    variables unbound and a [not] binds nothing outside itself. *)
+let rec definitely_bound clauses =
   List.concat_map
     (fun (c : Surface_ast.surface_clause) ->
       match c with
-      | Pattern { arguments; _ } -> List.filter_map (function Query_ast.Variable v -> Some v | _ -> None) arguments
-      | Compare _ | Between _ -> []
-      | Optional inner | Negation inner -> pattern_variables inner
-      | Alternatives branches -> List.concat_map pattern_variables branches)
+      | Pattern { arguments; _ } -> pattern_vars arguments
+      | Alternatives branches -> (
+          match List.map definitely_bound branches with
+          | [] -> []
+          | first :: rest -> List.filter (fun v -> List.for_all (List.mem v) rest) first)
+      | Optional _ | Negation _ | Compare _ | Between _ -> [])
     clauses
 
-(** Flag every comparison variable that no pattern binds: execution
-    would fail on it as unbound. *)
-let rec check_comparison_bindings bound clauses errors =
-  List.iter
-    (fun (c : Surface_ast.surface_clause) ->
-      let check terms line column =
-        List.iter
-          (function
-            | Query_ast.Variable v when not (List.mem v bound) ->
-                errors := Validation_error.Unbound_comparison_variable { variable = v; line = Some line; column = Some column } :: !errors
-            | _ -> ())
-          terms
-      in
-      match c with
-      | Pattern _ -> ()
-      | Compare { left; right; line; column; _ } -> check [ left; right ] line column
-      | Between { value; lower; upper; line; column } -> check [ value; lower; upper ] line column
-      | Optional inner | Negation inner -> check_comparison_bindings bound inner errors
-      | Alternatives branches -> List.iter (fun b -> check_comparison_bindings bound b errors) branches)
-    clauses
+(** Flag every comparison variable that is not bound wherever that
+    comparison runs: execution would fail on it as unbound. A group's
+    comparisons see [outer] plus everything the group definitely binds;
+    a nested block sees [outer], the group's own patterns and the
+    [either] blocks before it. *)
+let rec check_comparison_bindings outer clauses errors =
+  let group_bound = outer @ definitely_bound clauses in
+  let check terms line column =
+    List.iter
+      (function
+        | Query_ast.Variable v when not (List.mem v group_bound) ->
+            errors := Validation_error.Unbound_comparison_variable { variable = v; line = Some line; column = Some column } :: !errors
+        | _ -> ())
+      terms
+  in
+  let own_patterns =
+    List.concat_map (fun (c : Surface_ast.surface_clause) -> match c with Pattern { arguments; _ } -> pattern_vars arguments | _ -> []) clauses
+  in
+  ignore
+    (List.fold_left
+       (fun before (c : Surface_ast.surface_clause) ->
+         match c with
+         | Pattern _ -> before
+         | Compare { left; right; line; column; _ } ->
+             check [ left; right ] line column;
+             before
+         | Between { value; lower; upper; line; column } ->
+             check [ value; lower; upper ] line column;
+             before
+         | Optional inner | Negation inner ->
+             check_comparison_bindings before inner errors;
+             before
+         | Alternatives branches ->
+             List.iter (fun b -> check_comparison_bindings before b errors) branches;
+             before @ definitely_bound [ c ])
+       (outer @ own_patterns) clauses)
 
 (** Validate a single leaf pattern against the environment, returning any
     hard errors and advisory warnings (heterogeneous-position notices). *)
@@ -251,7 +272,7 @@ let lower (env : Query_environment.t) (surface : Surface_ast.surface_query) : re
   check_comparisons var_types surface.where_ errors;
   let top_level_positive_vars = positive_variables surface.where_ in
   validate_negation_safety top_level_positive_vars surface.where_ errors;
-  check_comparison_bindings (pattern_variables surface.where_) surface.where_ errors;
+  check_comparison_bindings [] surface.where_ errors;
   let query_vars = List.sort_uniq String.compare top_level_positive_vars in
   let columns = surface.projection.variables in
   let plain_columns = List.filter (fun c -> Core_query.aggregate_of c = None) columns in

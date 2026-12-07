@@ -469,8 +469,11 @@ it, a comparison that can never succeed is rejected **before** the query
 runs, with a structured `comparison_type_mismatch` error (see
 [Validation](#validation)). A comparison that cannot be checked
 statically (for example between two variables) is checked as rows are
-evaluated, and an invalid one returns a descriptive error instead of
-silently filtering results, for example:
+evaluated. A value whose type has no order (an atom, string,
+language-tagged string, boolean or URI) never satisfies `<`, `<=`, `>`,
+`>=` or `between`, so its row is left out; two ordered values of
+incompatible types (such as a date and an integer) return a descriptive
+error instead of silently filtering results, for example:
 
 ```
 Cannot compare a date with an integer.
@@ -893,7 +896,7 @@ applicable:
 | `disconnected_query` | The query's patterns split into more than one connected component (see [Query protections](#query-protections)); includes `groups`, one entry per disconnected component. |
 | `unbound_projection` | A `find` variable is not bound by any pattern in `where` (a variable used only in a comparison or a `not` block is not bound). |
 | `unbound_order_variable` | An `order by` variable is not bound by any pattern in `where`. |
-| `unbound_comparison_variable` | A comparison uses a variable that no pattern binds (e.g. `Y = P` where only `P` appears in a pattern); includes `variable`. |
+| `unbound_comparison_variable` | A comparison uses a variable that is not certain to have a value where the comparison runs: no pattern binds it (e.g. `Y = P` where only `P` appears in a pattern), only an `optional` block binds it, or only another `either`/`or` branch does; includes `variable`. |
 | `unsafe_negation` | A `not` block uses a variable not bound by any positive clause elsewhere in the query. |
 | `invalid_contains` | A misuse of [`contains`](#text-search-contains): no variable on the left, no quoted text on the right, text that is empty or longer than 200 characters, or a variable that only holds non-text values. |
 | `invalid_count` | A misuse of [`count(Var)`](#counting): counting a variable that is also a plain `find` column, or `order by` on something that is not a `find` column in a query with a count. |
