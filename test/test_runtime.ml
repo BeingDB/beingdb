@@ -148,6 +148,42 @@ let test_comparison_plan_independent () =
   Alcotest.(check (result (list string) unit)) "date vs integer still an error (join)" (Error ())
     (rows "pick_dated(G), mixed(G, V), V > 1")
 
+(* A false filter excludes a row even when another comparison on it is a
+   type error, so range-index and equality-index plans agree. *)
+let test_false_filter_wins () =
+  let date = mkdate 2020 1 1 in
+  let only_a =
+    Memory_store.of_facts
+      [
+        Fact.make "row" [ Value.Atom "a"; date; Value.Integer 0L ];
+        Fact.make "row2" [ Value.Atom "a"; Value.Integer 0L; date ];
+        Fact.make "other" [ Value.Atom "a"; date ];
+        Fact.make "other" [ Value.Atom "c"; Value.Integer 5L ];
+      ]
+  in
+  let with_b = Memory_store.of_facts [ Fact.make "row" [ Value.Atom "b"; date; Value.Integer 5L ] ] in
+  let rows store text = match execute_core ~store text with Ok r -> Ok (binding_strings r) | Error _ -> Error () in
+  let check label expected store text = Alcotest.(check (result (list string) unit)) label expected (rows store text) in
+  check "range index on Y" (Ok []) only_a "row(K, Y, X), Y > 1, X > 1";
+  check "range index on X" (Ok []) only_a "row2(K, X, Y), Y > 1, X > 1";
+  check "equality index" (Ok []) only_a "row(a, Y, X), Y > 1, X > 1";
+  check "between" (Ok []) only_a "row(a, Y, X), Y between 1 and 9, X > 1";
+  check "error when nothing else excludes the row (range)" (Error ()) with_b "row(K, Y, X), Y > 1, X > 1";
+  check "error when nothing else excludes the row (equality)" (Error ()) with_b "row(b, Y, X), Y > 1, X > 1";
+  let dsl_rows text =
+    let env = run (Environment.build only_a) in
+    match Dsl_parser.parse text with
+    | Error e -> Alcotest.failf "parse error: %s" e
+    | Ok surface -> (
+        match Dsl_lower.lower env surface with
+        | { core_query = Some cq; _ } -> (
+            match run (Engine.execute only_a cq.query) with Ok r -> Ok (binding_strings r) | Error _ -> Error ())
+        | _ -> Alcotest.fail "expected a valid query")
+  in
+  let nested key = "find K\nwhere\n  row(K, Y, X)\n" ^ key ^ "  X > 1\n  optional\n    other(K, Z)\n    Z > 1\n" in
+  Alcotest.(check (result (list string) unit)) "error inside optional, range plan" (Ok []) (dsl_rows (nested ""));
+  Alcotest.(check (result (list string) unit)) "error inside optional, equality plan" (Ok []) (dsl_rows (nested "  K = a\n"))
+
 let test_year_integer_extremes () =
   Alcotest.(check (list string)) "no year exceeds max int64" [] (binding_strings (core "born(P, Y), Y > 9223372036854775807"));
   Alcotest.(check bool) "year < max int64" true
@@ -525,6 +561,7 @@ let () =
           Alcotest.test_case "range query" `Quick test_range_query;
           Alcotest.test_case "range type errors" `Quick test_range_type_errors;
           Alcotest.test_case "comparison independent of plan" `Quick test_comparison_plan_independent;
+          Alcotest.test_case "false filter wins over type error" `Quick test_false_filter_wins;
           Alcotest.test_case "year vs integer extremes" `Quick test_year_integer_extremes;
           Alcotest.test_case "join" `Quick test_join;
           Alcotest.test_case "bindings" `Quick test_bindings;

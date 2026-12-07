@@ -308,7 +308,10 @@ Range lookups and row filters apply one rule, `Value.filter_compare`,
 so a query gives the same answer whichever access path the planner
 chooses: a value of a non-ordered type never satisfies an ordering
 comparison (the row is left out), while two ordered but incompatible
-types are an error.
+types are an error. That error is carried with its row (including out
+of `optional`, `either` and `not` groups) and raised only if the row
+reaches the result: any false comparison or failed join on the row
+drops it first, exactly as an index that excluded it earlier would.
 
 An incompatible comparison between two ordered types raises a
 descriptive error rather than silently filtering, for example:

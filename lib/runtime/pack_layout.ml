@@ -86,7 +86,7 @@ let within_bounds ~lower ~upper v =
   in
   match (check lower (fun incl c -> if incl then c >= 0 else c > 0), check upper (fun incl c -> if incl then c <= 0 else c < 0)) with
   | Ok true, Ok true -> Ok true
-  | Ok _, Ok _ -> Ok false
+  | Ok false, _ | _, Ok false -> Ok false
   | Error e, _ | _, Error e -> Error e
 
 let take n lst =
