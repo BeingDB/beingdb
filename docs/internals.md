@@ -142,15 +142,12 @@ are distinct constructors, and no code path converts between them.
 type t = { predicate : string; arguments : Value.t list }
 ```
 
-**Canonical proposition** (used only to derive the fact ID -- evidence,
+**Canonical proposition** (used to derive the fact ID -- evidence,
 editorial metadata and source information are not modeled and therefore
-cannot appear in it):
+cannot appear in it) is the stored encoding described below, so argument
+text containing delimiters cannot make two distinct facts share an ID.
 
-```
-<predicate>/<arity>|<type_1>:<canonical_1>|<type_2>:<canonical_2>|...
-```
-
-**Fact ID** = `Digestif.SHA256.to_hex (Digestif.SHA256.digest_string canonical_proposition)` --
+**Fact ID** = `Digestif.SHA256.to_hex (Digestif.SHA256.digest_string (Fact.encode fact))` --
 deterministic and stable across builds because it depends only on the
 canonical typed proposition. Because the type tag is part of the input:
 

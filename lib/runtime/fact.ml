@@ -20,22 +20,6 @@ let read_chunk s pos =
           let value = String.sub s (colon + 1) len in
           Some (value, colon + 1 + len))
 
-let canonical_proposition t =
-  let buf = Buffer.create 128 in
-  Buffer.add_string buf t.predicate;
-  Buffer.add_char buf '/';
-  Buffer.add_string buf (string_of_int (List.length t.arguments));
-  List.iter
-    (fun v ->
-      Buffer.add_char buf '|';
-      Buffer.add_string buf (Value.type_name v);
-      Buffer.add_char buf ':';
-      Buffer.add_string buf (Value.canonical_string v))
-    t.arguments;
-  Buffer.contents buf
-
-let fact_id t = Digestif.SHA256.to_hex (Digestif.SHA256.digest_string (canonical_proposition t))
-
 let encode t =
   let buf = Buffer.create 128 in
   write_chunk buf t.predicate;
@@ -46,6 +30,8 @@ let encode t =
       write_chunk buf (Value.canonical_string v))
     t.arguments;
   Buffer.contents buf
+
+let fact_id t = Digestif.SHA256.to_hex (Digestif.SHA256.digest_string (encode t))
 
 let decode s =
   match read_chunk s 0 with

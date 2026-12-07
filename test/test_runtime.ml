@@ -173,6 +173,42 @@ let test_dsl () =
   Alcotest.(check (list string)) "optional left join" [ "alice,work1"; "alice,work2"; "bob,work3"; "carol,-" ]
     (List.sort String.compare (row_strings rows))
 
+(* A variable bound inside an earlier optional/either group must constrain
+   later clauses, never be silently rebound. *)
+let places =
+  Memory_store.of_facts
+    [
+      Fact.make "person" [ Value.Atom "alice" ];
+      Fact.make "person" [ Value.Atom "bob" ];
+      Fact.make "lives_in" [ Value.Atom "alice"; Value.Atom "london" ];
+      Fact.make "capital_of" [ Value.Atom "paris"; Value.Atom "france" ];
+    ]
+
+let test_optional_keeps_earlier_binding () =
+  Alcotest.(check (list string)) "optional then optional" [ "alice,london,-"; "bob,paris,france" ]
+    (List.sort String.compare
+       (row_strings
+          (snd
+             (dsl ~store:places
+                "find P, City, Country\nwhere\n  person(P)\n  optional\n    lives_in(P, City)\n  optional\n    capital_of(City, Country)\n"))));
+  (* The DSL can't place a plain clause after a block, so build these directly. *)
+  let pat predicate args = Query_ast.Pattern { predicate; arguments = List.map (fun v -> Query_ast.Variable v) args } in
+  let query group =
+    { Query_ast.clauses = [ pat "person" [ "P" ]; group; pat "capital_of" [ "City"; "Country" ] ]; variables = [ "P"; "City"; "Country" ] }
+  in
+  let check label expected q =
+    (match run (Engine.execute places q) with
+    | Ok r -> Alcotest.(check (list string)) label expected (binding_strings r)
+    | Error e -> Alcotest.fail e);
+    match run (Engine.execute_streaming places q ~offset:0 ~limit:10) with
+    | Ok r -> Alcotest.(check (list string)) (label ^ " (streaming)") expected (binding_strings r)
+    | Error e -> Alcotest.fail e
+  in
+  check "optional then pattern" [ "City=paris;Country=france;P=bob" ]
+    (query (Query_ast.Optional [ pat "lives_in" [ "P"; "City" ] ]));
+  check "either then pattern" []
+    (query (Query_ast.Alternatives [ [ pat "lives_in" [ "P"; "City" ] ]; [ pat "lives_in" [ "City"; "P" ] ] ]))
+
 (* --- count(Var) --- *)
 
 let render (vars, rows) =
@@ -378,6 +414,7 @@ let () =
           Alcotest.test_case "bindings" `Quick test_bindings;
           Alcotest.test_case "pagination" `Quick test_pagination;
           Alcotest.test_case "dsl" `Quick test_dsl;
+          Alcotest.test_case "optional keeps earlier binding" `Quick test_optional_keeps_earlier_binding;
         ] );
       ( "count(Var)",
         [

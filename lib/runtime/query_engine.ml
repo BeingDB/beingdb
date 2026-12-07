@@ -78,9 +78,13 @@ let verify_and_bind (fact : Fact.t) (step : Query_planner.pattern_step) bindings
           | Some bound_v when Value.equal bound_v actual -> go aps vs acc_new
           | _ -> None)
       | Query_planner.Free_variable (var, _) :: aps, actual :: vs -> (
+          (* Planned as free but may already be bound at runtime by an earlier optional/either group. *)
           match List.assoc_opt var acc_new with
           | Some existing -> if Value.equal existing actual then go aps vs acc_new else None
-          | None -> go aps vs ((var, actual) :: acc_new))
+          | None -> (
+              match List.assoc_opt var bindings with
+              | Some bound_v -> if Value.equal bound_v actual then go aps vs acc_new else None
+              | None -> go aps vs ((var, actual) :: acc_new)))
       | _, _ -> None
     in
     go step.args fact.arguments []

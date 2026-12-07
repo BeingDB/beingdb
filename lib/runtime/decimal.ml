@@ -52,9 +52,12 @@ let of_string s =
              | None -> Error (Printf.sprintf "Decimal literal out of range: %s" s)
              | Some coeff -> Ok (make coeff (String.length frac_part)))
 
+(* Unsigned formatting: [Int64.abs Int64.min_int] is still negative. *)
+let magnitude_digits coeff = Printf.sprintf "%Lu" (if coeff < 0L then Int64.neg coeff else coeff)
+
 let to_string t =
   let sign = if t.coeff < 0L then "-" else "" in
-  let digits = Int64.to_string (Int64.abs t.coeff) in
+  let digits = magnitude_digits t.coeff in
   if t.scale = 0 then sign ^ digits
   else
     let digits =
@@ -80,7 +83,7 @@ let compare_nonneg_digit_strings s1 s2 =
 
 (** Non-negative digit string of [t] at scale [target_scale >= t.scale]. *)
 let digits_at t target_scale =
-  let digits = Int64.to_string (Int64.abs t.coeff) in
+  let digits = magnitude_digits t.coeff in
   let pad = target_scale - t.scale in
   digits ^ String.make pad '0'
 
