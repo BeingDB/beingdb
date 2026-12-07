@@ -97,8 +97,29 @@ let prepare_predicate git_store predicate_name =
               (parse_warnings @ select_warnings)
           in
           let facts = List.map (fun (_, args, _) -> Fact.make predicate_name args) parsed_facts in
-          let* () = Lwt_io.printlf "✓ %s (%d facts)" predicate_name (List.length facts) in
-          Lwt.return (Some (facts, declaration), false)
+          (* Guard against values the pack reader could not decode again. *)
+          let unreadable =
+            List.filter_map
+              (fun (f, (_, _, line)) ->
+                let encoded = Fact.encode f in
+                match Fact.decode encoded with Ok g when Fact.encode g = encoded -> None | _ -> Some line)
+              (List.combine facts parsed_facts)
+          in
+          if unreadable <> [] then
+            let* () =
+              Lwt_list.iter_s (fun line -> Lwt_io.eprintlf "  ERROR: %s cannot be stored faithfully: %s" predicate_name line) unreadable
+            in
+            let* () = Lwt_io.eprintlf "✗ %s (unstorable values)" predicate_name in
+            Lwt.return (None, true)
+          else
+            let distinct = Pack_layout.distinct_facts facts in
+            let duplicates = List.length facts - List.length distinct in
+            let* () =
+              if duplicates > 0 then Lwt_io.eprintlf "  Note: %s has %d repeated fact(s), stored once" predicate_name duplicates
+              else Lwt.return_unit
+            in
+            let* () = Lwt_io.printlf "✓ %s (%d facts)" predicate_name (List.length distinct) in
+            Lwt.return (Some (distinct, declaration), false)
 
 let write_prepared pack_store predicate_name (facts, declaration) =
   (* Batch write: all facts in single commit *)

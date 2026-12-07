@@ -16,6 +16,10 @@ open Lwt.Syntax
 
 type path = string list
 
+exception Corrupt of string
+
+let () = Printexc.register_printer (function Corrupt msg -> Some ("Corrupt pack: " ^ msg) | _ -> None)
+
 let facts_path fact_id = [ "facts"; fact_id ]
 let meta_path predicate = [ "meta"; predicate ]
 let index_all_dir predicate = [ "index"; predicate; "_all" ]
@@ -34,7 +38,19 @@ let fact_entries (fact : Fact.t) =
        (fun pos arg -> (index_key_dir fact.predicate pos (Value.type_name arg) (Value.index_key arg) @ [ fact_id ], ""))
        fact.arguments
 
+let distinct_facts facts =
+  let seen = Hashtbl.create (List.length facts) in
+  List.filter
+    (fun f ->
+      let id = Fact.fact_id f in
+      if Hashtbl.mem seen id then false
+      else (
+        Hashtbl.add seen id ();
+        true))
+    facts
+
 let predicate_entries ?declaration predicate facts =
+  let facts = distinct_facts facts in
   let manifest = Manifest.compute ?declaration facts in
   List.concat_map fact_entries facts
   @ [ (meta_path predicate, Yojson.Safe.to_string (Manifest.to_json manifest)) ]
@@ -85,7 +101,10 @@ module Make (R : READER) = struct
     let* value_opt = R.find store (facts_path fact_id) in
     match value_opt with
     | None -> Lwt.return None
-    | Some encoded -> ( match Fact.decode encoded with Ok f -> Lwt.return (Some f) | Error _ -> Lwt.return None)
+    | Some encoded -> (
+        match Fact.decode encoded with
+        | Ok f -> Lwt.return (Some f)
+        | Error e -> Lwt.fail (Corrupt (Printf.sprintf "fact %s: %s" fact_id e)))
 
   let facts_of_ids store ids = Lwt_list.filter_map_s (fun id -> get_fact store id) ids
 
@@ -100,7 +119,7 @@ module Make (R : READER) = struct
     | Some json_str -> (
         match Manifest.of_json (Yojson.Safe.from_string json_str) with
         | Ok m -> Lwt.return (Some m)
-        | Error _ -> Lwt.return None)
+        | Error e -> Lwt.fail (Corrupt (Printf.sprintf "manifest for %s: %s" predicate e)))
 
   (* --- predicate scans --- *)
 

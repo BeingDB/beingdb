@@ -185,6 +185,13 @@ Every index entry is just a pointer (an empty leaf) back to that ID, so
 a fact's canonical representation never needs to be duplicated per
 index.
 
+Repeated identical facts in a source file share one ID, so they are stored
+and counted once (compile notes how many were repeated). Compile also
+rejects any fact whose encoding would not decode back to the same fact.
+When reading, a fact or manifest that cannot be decoded raises
+`Pack_layout.Corrupt` (a query then fails with `internal_error`) rather
+than being skipped.
+
 For example:
 
 ```prolog

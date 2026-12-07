@@ -16,16 +16,23 @@
 
 type path = string list
 
+(** Raised when a stored fact or manifest cannot be decoded. *)
+exception Corrupt of string
+
 val facts_path : string -> path
 val meta_path : string -> path
 val index_all_dir : string -> path
 val index_key_dir : string -> int -> string -> string -> path
 val index_type_branch : string -> int -> string -> path
 
+(** [facts] without repeats (same fact ID), keeping first occurrences. *)
+val distinct_facts : Fact.t list -> Fact.t list
+
 (** Every [(path, contents)] entry that compiling [facts] for
     [predicate] contributes to the pack: fact bodies, the [_all] scan
     bucket, positional index entries, and the predicate's manifest
-    (carrying [declaration], if given). *)
+    (carrying [declaration], if given). Repeated facts are stored and
+    counted once. *)
 val predicate_entries : ?declaration:Predicate_declaration.t -> string -> Fact.t list -> (path * string) list
 
 (** Minimal read-only access to a compiled pack tree. [find] returns the
@@ -41,6 +48,7 @@ end
 module Make (R : READER) : sig
   include Runtime_store.S with type t = R.t
 
+  (** Fails with {!Corrupt} if the stored fact cannot be decoded. *)
   val get_fact : t -> string -> Fact.t option Lwt.t
   val query_all_limited : ?limit:int -> t -> string -> Fact.t list Lwt.t
   val predicate_fact_count : t -> string -> int Lwt.t

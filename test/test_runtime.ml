@@ -209,6 +209,36 @@ let test_optional_keeps_earlier_binding () =
   check "either then pattern" []
     (query (Query_ast.Alternatives [ [ pat "lives_in" [ "P"; "City" ] ]; [ pat "lives_in" [ "City"; "P" ] ] ]))
 
+(* --- stored data integrity --- *)
+
+let test_repeated_facts_counted_once () =
+  let s = Memory_store.of_facts [ Fact.make "person" [ Value.Atom "alice" ]; Fact.make "person" [ Value.Atom "alice" ] ] in
+  Alcotest.(check int) "stored once" 1 (List.length (run (Memory_store.query_all s "person")));
+  match run (Memory_store.get_manifest s "person") with
+  | Some m -> Alcotest.(check int) "manifest agrees" 1 m.Manifest.fact_count
+  | None -> Alcotest.fail "missing manifest"
+
+module Damaged = Pack_layout.Make (struct
+  type t = unit
+
+  let find () path =
+    Lwt.return
+      (if path = Pack_layout.facts_path "bad" then Some "garbage"
+       else if path = Pack_layout.meta_path "broken" then Some {|{"arity": "two"}|}
+       else None)
+
+  let list () path = Lwt.return (if path = Pack_layout.index_all_dir "person" then [ "bad" ] else [])
+end)
+
+let test_corrupt_entries_fail_loudly () =
+  let corrupt label f =
+    match run (f ()) with
+    | exception Pack_layout.Corrupt _ -> ()
+    | _ -> Alcotest.failf "%s: expected Pack_layout.Corrupt" label
+  in
+  corrupt "undecodable fact" (fun () -> Damaged.query_all () "person");
+  corrupt "undecodable manifest" (fun () -> Damaged.get_manifest () "broken")
+
 (* --- count(Var) --- *)
 
 let render (vars, rows) =
@@ -415,6 +445,8 @@ let () =
           Alcotest.test_case "pagination" `Quick test_pagination;
           Alcotest.test_case "dsl" `Quick test_dsl;
           Alcotest.test_case "optional keeps earlier binding" `Quick test_optional_keeps_earlier_binding;
+          Alcotest.test_case "repeated facts counted once" `Quick test_repeated_facts_counted_once;
+          Alcotest.test_case "corrupt entries fail loudly" `Quick test_corrupt_entries_fail_loudly;
         ] );
       ( "count(Var)",
         [
