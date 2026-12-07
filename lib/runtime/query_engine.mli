@@ -11,7 +11,8 @@ val explain : Query_ast.query -> string
 module Make (Store : Runtime_store.S) : sig
   (** Execute a query, returning all matching results. [Error msg] is
       returned for type-mismatched comparisons (e.g. comparing a date with
-      an integer), unbound comparison variables, or a query matching more
+      an integer) on a row that no other filter or join excludes, unbound
+      comparison variables, or a query matching more
       than [max_intermediate_results] rows
       ({!Query_validation.result_too_large_message}) -- never a partial
       result. *)

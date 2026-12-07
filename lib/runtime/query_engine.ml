@@ -52,19 +52,25 @@ let evaluate_clause bindings (clause : Query_ast.clause) =
       | Ok v, Ok lo, Ok hi -> (
           match (Value.filter_compare v lo, Value.filter_compare v hi) with
           | Ok (Some c1), Ok (Some c2) -> Ok (c1 >= 0 && c2 <= 0)
-          | Error e, _ | _, Error e -> Error e
-          | Ok _, Ok _ -> Ok false))
+          | Ok (Some c), Error _ when c < 0 -> Ok false
+          | Error _, Ok (Some c) when c > 0 -> Ok false
+          | Ok None, _ | _, Ok None -> Ok false
+          | Error e, _ | _, Error e -> Error e))
 
+(** A row passes when every filter holds. A filter that is false excludes
+    the row even if another raises a type error -- the same answer a
+    range index gives by discarding the row before the other filter runs
+    -- so the error is reported only for rows nothing else excludes. *)
 let evaluate_post_filters bindings post_filters =
-  let rec go = function
-    | [] -> Ok true
+  let rec go first_error = function
+    | [] -> ( match first_error with Some e -> Error e | None -> Ok true)
     | clause :: rest -> (
         match evaluate_clause bindings clause with
-        | Error _ as e -> e
         | Ok false -> Ok false
-        | Ok true -> go rest)
+        | Ok true -> go first_error rest
+        | Error e -> go (if first_error = None then Some e else first_error) rest)
   in
-  go post_filters
+  go None post_filters
 
 (** Verify a candidate fact against a step's per-position plan and current
     bindings, returning newly-introduced bindings on success. *)
@@ -112,10 +118,8 @@ module Make (Store : Runtime_store.S) = struct
         Store.range_lookup store step.predicate position ~lower ~upper
     | Query_planner.Full_scan -> Store.query_all store step.predicate >|= fun l -> Ok l
 
-  (** Execute a query, returning all matching results. A query matching
-      more than [max_intermediate_results] rows is an [Error]
-      ({!Query_validation.result_too_large_message}), never a partial
-      result.
+  (** Run plan [p], calling [emit] for each result row until [should_stop]
+      or an error; returns that error, if any.
 
       [Optional]/[Alternatives]/[Not_exists] groups are executed by the
       same recursive traversal as plain patterns: [run_group] runs a
@@ -125,168 +129,119 @@ module Make (Store : Runtime_store.S) = struct
       [Alternatives_step] runs every branch and unions their contributions;
       [Not_exists_step] falls through to [k] unchanged only when its nested
       group has *zero* matches (negation-as-failure), and is pruned
-      otherwise. *)
-  let execute store query =
-    let p = Query_planner.plan query in
-    let result_count = ref 0 in
+      otherwise.
+
+      A comparison type error is carried with its row as [pending] and
+      reported only if the row reaches the end: a later false filter
+      (or failed join) drops the row silently, exactly as when an index
+      had excluded it first, so the outcome never depends on the plan. *)
+  let traverse store (p : Query_planner.t) ~should_stop ~emit =
     let scanned = ref 0 in
-    let aborted = ref false in
     let error = ref None in
-    let collected = ref [] in
-    let rec run_group (g : Query_planner.t) bindings k =
-      run_steps g.steps bindings (fun bindings' ->
+    let stopped () = Option.is_some !error || should_stop () in
+    let fail e =
+      if Option.is_none !error then error := Some e;
+      Lwt.return_unit
+    in
+    let first a b = match a with Some _ -> a | None -> b in
+    let rec run_group (g : Query_planner.t) bindings pending k =
+      run_steps g.steps bindings pending (fun bindings' pending' ->
           match evaluate_post_filters bindings' g.post_filters with
-          | Error e ->
-              error := Some e;
-              aborted := true;
-              Lwt.return_unit
           | Ok false -> Lwt.return_unit
-          | Ok true -> k bindings')
-    and run_steps steps bindings k =
-      if !aborted then Lwt.return_unit
+          | Ok true -> k bindings' pending'
+          | Error e -> k bindings' (first pending' (Some e)))
+    and run_steps steps bindings pending k =
+      if stopped () then Lwt.return_unit
       else
         Lwt.pause () >>= fun () ->
         match steps with
-        | [] -> k bindings
-        | Query_planner.Pattern_step pstep :: rest ->
-            fetch_candidates store pstep bindings >>= (function
-            | Error e ->
-                error := Some e;
-                aborted := true;
-                Lwt.return_unit
+        | [] -> k bindings pending
+        | Query_planner.Pattern_step pstep :: rest -> (
+            fetch_candidates store pstep bindings >>= function
+            | Error e -> fail e
             | Ok candidates ->
                 scanned := !scanned + List.length candidates;
-                if !scanned > !Query_validation.Config.max_scanned_facts then (
-                  error := Some (Query_validation.scan_limit_message ());
-                  aborted := true;
-                  Lwt.return_unit)
+                if !scanned > !Query_validation.Config.max_scanned_facts then fail (Query_validation.scan_limit_message ())
                 else
-                Lwt_list.iter_s
-                  (fun fact ->
-                    if !aborted then Lwt.return_unit
-                    else
-                      Lwt.pause () >>= fun () ->
-                      match verify_and_bind fact pstep bindings with
-                      | None -> Lwt.return_unit
-                      | Some new_bindings -> run_steps rest (new_bindings @ bindings) k)
-                  candidates)
+                  Lwt_list.iter_s
+                    (fun fact ->
+                      if stopped () then Lwt.return_unit
+                      else
+                        Lwt.pause () >>= fun () ->
+                        match verify_and_bind fact pstep bindings with
+                        | None -> Lwt.return_unit
+                        | Some new_bindings -> run_steps rest (new_bindings @ bindings) pending k)
+                    candidates)
         | Query_planner.Optional_step nested :: rest ->
             let found_any = ref false in
-            run_group nested bindings (fun nested_bindings ->
+            run_group nested bindings pending (fun nested_bindings nested_pending ->
                 found_any := true;
-                run_steps rest nested_bindings k)
-            >>= fun () -> if !aborted || !found_any then Lwt.return_unit else run_steps rest bindings k
+                run_steps rest nested_bindings nested_pending k)
+            >>= fun () -> if stopped () || !found_any then Lwt.return_unit else run_steps rest bindings pending k
         | Query_planner.Alternatives_step branches :: rest ->
             Lwt_list.iter_s
-              (fun branch -> if !aborted then Lwt.return_unit else run_group branch bindings (fun b -> run_steps rest b k))
+              (fun branch ->
+                if stopped () then Lwt.return_unit
+                else run_group branch bindings pending (fun b branch_pending -> run_steps rest b branch_pending k))
               branches
         | Query_planner.Not_exists_step nested :: rest ->
-            let found_any = ref false in
-            run_group nested bindings (fun _ ->
-                found_any := true;
+            (* A clean inner match prunes the row; inner matches that only
+               raised errors leave it undecided, so it continues carrying that error. *)
+            let clean_match = ref false in
+            let inner_error = ref None in
+            run_group nested bindings None (fun _ inner_pending ->
+                (match inner_pending with None -> clean_match := true | Some _ -> inner_error := first !inner_error inner_pending);
                 Lwt.return_unit)
-            >>= fun () -> if !aborted || !found_any then Lwt.return_unit else run_steps rest bindings k
+            >>= fun () ->
+            if stopped () || !clean_match then Lwt.return_unit else run_steps rest bindings (first pending !inner_error) k
     in
-    run_group p [] (fun bindings ->
+    run_group p [] None (fun bindings pending ->
+        match pending with
+        | Some e -> fail e
+        | None -> ( match emit bindings with Ok () -> Lwt.return_unit | Error e -> fail e))
+    >|= fun () -> !error
+
+  (** Execute a query, returning all matching results. A query matching
+      more than [max_intermediate_results] rows is an [Error]
+      ({!Query_validation.result_too_large_message}), never a partial
+      result. *)
+  let execute store query =
+    let p = Query_planner.plan query in
+    let result_count = ref 0 in
+    let collected = ref [] in
+    traverse store p
+      ~should_stop:(fun () -> false)
+      ~emit:(fun bindings ->
         incr result_count;
-        if !result_count > !Query_validation.Config.max_intermediate_results then (
-          error := Some (Query_validation.result_too_large_message ());
-          aborted := true;
-          Lwt.return_unit)
+        if !result_count > !Query_validation.Config.max_intermediate_results then
+          Error (Query_validation.result_too_large_message ())
         else (
           collected := bindings :: !collected;
-          Lwt.return_unit))
-    >>= fun () ->
-    match !error with
-    | Some e -> Lwt.return (Error e)
-    | None ->
-        Lwt.return
-          (Ok { bindings = List.rev_map (ordered_bindings p.variables) !collected; variables = p.variables })
+          Ok ()))
+    >|= function
+    | Some e -> Error e
+    | None -> Ok { bindings = List.rev_map (ordered_bindings p.variables) !collected; variables = p.variables }
 
   (** Execute a query with an offset/limit and early cutoff, for efficient
-      pagination of joins. Uses the same recursive group traversal as
-      {!execute}. *)
+      pagination of joins. Uses the same traversal as {!execute}. *)
   let execute_streaming store query ~offset ~limit =
     let p = Query_planner.plan query in
     let collected = ref [] in
     let skipped = ref 0 in
     let processed = ref 0 in
-    let scanned = ref 0 in
-    let aborted = ref false in
-    let error = ref None in
     let should_stop () =
-      List.length !collected >= limit || !processed > !Query_validation.Config.max_intermediate_results || !aborted
+      List.length !collected >= limit || !processed > !Query_validation.Config.max_intermediate_results
     in
-    let rec run_group (g : Query_planner.t) bindings k =
-      run_steps g.steps bindings (fun bindings' ->
-          match evaluate_post_filters bindings' g.post_filters with
-          | Error e ->
-              error := Some e;
-              aborted := true;
-              Lwt.return_unit
-          | Ok false -> Lwt.return_unit
-          | Ok true -> k bindings')
-    and run_steps steps bindings k =
-      if should_stop () then Lwt.return_unit
-      else
-        Lwt.pause () >>= fun () ->
-        match steps with
-        | [] -> k bindings
-        | Query_planner.Pattern_step pstep :: rest ->
-            fetch_candidates store pstep bindings >>= (function
-            | Error e ->
-                error := Some e;
-                aborted := true;
-                Lwt.return_unit
-            | Ok candidates ->
-                scanned := !scanned + List.length candidates;
-                if !scanned > !Query_validation.Config.max_scanned_facts then (
-                  error := Some (Query_validation.scan_limit_message ());
-                  aborted := true;
-                  Lwt.return_unit)
-                else
-                Lwt_list.iter_s
-                  (fun fact ->
-                    if should_stop () then Lwt.return_unit
-                    else
-                      Lwt.pause () >>= fun () ->
-                      match verify_and_bind fact pstep bindings with
-                      | None -> Lwt.return_unit
-                      | Some new_bindings -> run_steps rest (new_bindings @ bindings) k)
-                  candidates)
-        | Query_planner.Optional_step nested :: rest ->
-            let found_any = ref false in
-            run_group nested bindings (fun nested_bindings ->
-                found_any := true;
-                run_steps rest nested_bindings k)
-            >>= fun () -> if should_stop () || !found_any then Lwt.return_unit else run_steps rest bindings k
-        | Query_planner.Alternatives_step branches :: rest ->
-            Lwt_list.iter_s
-              (fun branch ->
-                if should_stop () then Lwt.return_unit else run_group branch bindings (fun b -> run_steps rest b k))
-              branches
-        | Query_planner.Not_exists_step nested :: rest ->
-            let found_any = ref false in
-            run_group nested bindings (fun _ ->
-                found_any := true;
-                Lwt.return_unit)
-            >>= fun () -> if should_stop () || !found_any then Lwt.return_unit else run_steps rest bindings k
-    in
-    run_group p [] (fun bindings ->
+    traverse store p ~should_stop ~emit:(fun bindings ->
         incr processed;
-        if !skipped >= offset then (
-          collected := bindings :: !collected;
-          Lwt.return_unit)
-        else (
-          incr skipped;
-          Lwt.return_unit))
-    >>= fun () ->
-    match !error with
-    | Some e -> Lwt.return (Error e)
+        if !skipped >= offset then collected := bindings :: !collected else incr skipped;
+        Ok ())
+    >|= function
+    | Some e -> Error e
     | None when List.length !collected < limit && !processed > !Query_validation.Config.max_intermediate_results ->
         (* Stopped by the cap, not by filling the page: the page would be partial. *)
-        Lwt.return (Error (Query_validation.result_too_large_message ()))
+        Error (Query_validation.result_too_large_message ())
     | None ->
         let bindings = List.rev_map (ordered_bindings p.variables) !collected in
-        Lwt.return (Ok { bindings; variables = p.variables })
+        Ok { bindings; variables = p.variables }
 end

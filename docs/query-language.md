@@ -473,7 +473,10 @@ evaluated. A value whose type has no order (an atom, string,
 language-tagged string, boolean or URI) never satisfies `<`, `<=`, `>`,
 `>=` or `between`, so its row is left out; two ordered values of
 incompatible types (such as a date and an integer) return a descriptive
-error instead of silently filtering results, for example:
+error instead of silently filtering results. That error is reported only
+for a row the rest of the query would keep: if another comparison on the
+same row is false, or the row fails a join, it is simply left out, so
+the answer never depends on the order the query runs in. For example:
 
 ```
 Cannot compare a date with an integer.
