@@ -385,7 +385,10 @@ A line starting with `:` is a REPL command rather than a query:
 | `:quit` / `:exit` | Leave the REPL |
 
 `:load`/`:loadfacts` write straight into the open Pack store -- a
-REPL-only convenience for quick, local experimentation. This does not
+REPL-only convenience for quick, local experimentation. Loaded facts are
+added to any facts the predicate already has (repeats are kept once),
+and a file whose facts have a different arity from the stored predicate
+is rejected for that predicate. This does not
 go through the Git-first compile workflow, so anything loaded this way
 is not reflected in the source repository and will be lost the next
 time the store is recompiled from Git.

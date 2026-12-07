@@ -165,33 +165,42 @@ let normalize_destination path =
   | "." | ".." | "/" | "" -> Error (Printf.sprintf "Pack path must name a directory: %s" path)
   | _ -> Ok p
 
-(* A new, uniquely named directory next to [dest], owned by this run. *)
-let fresh_sibling dest suffix =
-  Filename.temp_dir ~temp_dir:(Filename.dirname dest) ~perms:0o755 (Filename.basename dest ^ suffix) ""
+(* A new, uniquely named directory next to [dest], owned by this run. The
+   name does not include [dest]'s, so a long pack name cannot overflow the
+   filesystem's name limit. *)
+let fresh_sibling dest kind = Filename.temp_dir ~temp_dir:(Filename.dirname dest) ~perms:0o755 (".beingdb-" ^ kind ^ "-") ""
 
 (** Build every prepared predicate into a staging directory and publish
     it at [dest]. Only directories created here are ever removed. *)
 let build_and_publish dest results =
-  let staging = fresh_sibling dest ".staging-" in
-  let previous = fresh_sibling dest ".previous-" in
+  let staging = ref None and previous = ref None in
   Lwt.catch
     (fun () ->
-      let* pack = Pack_backend.init ~fresh:true staging in
+      let stage_dir = fresh_sibling dest "staging" in
+      staging := Some stage_dir;
+      let prev_dir = fresh_sibling dest "previous" in
+      previous := Some prev_dir;
+      let* pack = Pack_backend.init ~fresh:true stage_dir in
       let* () =
         Lwt_list.iter_s
           (fun (name, prepared, _) -> match prepared with Some p -> write_prepared pack name p | None -> Lwt.return_unit)
           results
       in
       let* () = Pack_backend.close_repo (Pack_backend.Store.repo pack) in
-      publish ~staging ~previous dest;
-      (try remove_tree previous
-       with e -> Printf.eprintf "  Warning: could not remove old pack %s: %s\n%!" previous (Printexc.to_string e));
+      publish ~staging:stage_dir ~previous:prev_dir dest;
+      (try remove_tree prev_dir
+       with e -> Printf.eprintf "  Warning: could not remove old pack %s: %s\n%!" prev_dir (Printexc.to_string e));
       Lwt.return_ok ())
     (fun e ->
-      (try remove_tree staging with _ -> ());
-      (* Non-empty only if restoring the old pack failed, in which case it holds that pack. *)
-      (try Sys.rmdir previous with Sys_error _ -> ());
-      let kept = if Sys.file_exists previous then Printf.sprintf "; previous pack kept at %s" previous else "" in
+      Option.iter (fun dir -> try remove_tree dir with _ -> ()) !staging;
+      let kept =
+        match !previous with
+        | None -> ""
+        | Some dir ->
+            (* Non-empty only if restoring the old pack failed, in which case it holds that pack. *)
+            (try Sys.rmdir dir with Sys_error _ -> ());
+            if Sys.file_exists dir then Printf.sprintf "; previous pack kept at %s" dir else ""
+      in
       Lwt.return_error (Printexc.to_string e ^ kept))
 
 (** Compile [git_path] into [dest] (the normalized [pack_path]); returns

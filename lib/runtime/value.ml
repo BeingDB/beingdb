@@ -171,8 +171,8 @@ let order_compare a b =
   (* A bare integer literal is commonly used to compare against a Year
      (e.g. [Year >= 1900]); this is a deliberate, narrow promotion (unlike
      Year<->Date, which is never promoted). *)
-  | Year a, Integer b -> Ok (compare a (Int64.to_int b))
-  | Integer a, Year b -> Ok (compare (Int64.to_int a) b)
+  | Year a, Integer b -> Ok (Int64.compare (Int64.of_int a) b)
+  | Integer a, Year b -> Ok (Int64.compare a (Int64.of_int b))
   | Year a, Year b -> Ok (compare a b)
   | Year_month a, Year_month b -> Ok (compare (a.year, a.month) (b.year, b.month))
   | Date a, Date b -> Ok (compare (a.year, a.month, a.day) (b.year, b.month, b.day))
