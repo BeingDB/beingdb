@@ -105,7 +105,9 @@ let message = function
   | Unbound_projection { variable } -> Printf.sprintf "'find' projects unbound variable %s" variable
   | Unbound_order_variable { variable } -> Printf.sprintf "'order by' references unbound variable %s" variable
   | Unbound_comparison_variable { variable; _ } ->
-      Printf.sprintf "Comparison uses variable %s, which no pattern binds; add a pattern that gives %s a value" variable variable
+      Printf.sprintf
+        "Comparison uses variable %s, which has no value where the comparison runs; bind %s with a pattern in the same block or before it (an optional block or another either/or branch does not count)"
+        variable variable
   | Unsafe_negation { variables } ->
       Printf.sprintf "'not' block uses variable(s) not bound outside it: %s" (String.concat ", " variables)
   | Invalid_optional_scope { message } -> message
