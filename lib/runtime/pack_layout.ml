@@ -200,18 +200,15 @@ module Make (R : READER) = struct
         in
         let ids = List.concat ids_lists in
         let* candidates = facts_of_ids store ids in
-        let rec filter = function
-          | [] -> Ok []
-          | (f : Fact.t) :: rest -> (
-              match List.nth_opt f.arguments position with
-              | None -> filter rest
-              | Some v -> (
-                  match within_bounds ~lower ~upper v with
-                  | Error e -> Error e
-                  | Ok false -> filter rest
-                  | Ok true -> ( match filter rest with Ok fs -> Ok (f :: fs) | Error _ as e -> e)))
+        (* An ordered value that cannot be compared with the bound is kept:
+           the query's post-filter reports the type error only if the row
+           survives the rest of the query (e.g. its joins). *)
+        let keep (f : Fact.t) =
+          match List.nth_opt f.arguments position with
+          | None -> false
+          | Some v -> ( match within_bounds ~lower ~upper v with Ok in_range -> in_range | Error _ -> true)
         in
-        Lwt.return (filter candidates)
+        Lwt.return (Ok (List.filter keep candidates))
 
   (* Uses the equality index on the first constrained position when one
      exists, falling back to a full predicate scan otherwise. *)

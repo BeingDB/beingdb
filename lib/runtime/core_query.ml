@@ -48,11 +48,30 @@ let counted_variable column = match aggregate_of column with Some (Count, v) -> 
 let is_aggregate_query t = List.exists (fun c -> aggregate_of c <> None) (projected_variables t)
 let is_count_query = is_aggregate_query
 
-(** Compare two values for ordering purposes: prefer the type-aware
-    {!Value.order_compare}, falling back to comparing canonical strings
-    for types that have no defined order (e.g. atoms) -- [order by] must
-    produce *some* deterministic total order for any bound variable. *)
-let compare_values a b = match Value.order_compare a b with Ok c -> c | Error _ -> String.compare (Value.canonical_string a) (Value.canonical_string b)
+(* Rank of a value's type family for [order by]: families never interleave. *)
+let order_family = function
+  | Value.Integer _ | Value.Decimal _ -> 0
+  | Value.Year _ -> 1
+  | Value.Year_month _ -> 2
+  | Value.Date _ -> 3
+  | Value.Instant _ -> 4
+  | Value.Boolean _ -> 5
+  | Value.Atom _ -> 6
+  | Value.String _ -> 7
+  | Value.Lang_string _ -> 8
+  | Value.Uri _ -> 9
+
+(** Total order for [order by]: by type family (numbers, years,
+    year-months, dates, instants, booleans, atoms, strings, language
+    strings, URIs), then by {!Value.order_compare} within an ordered
+    family or by canonical string otherwise. *)
+let compare_values a b =
+  match Int.compare (order_family a) (order_family b) with
+  | 0 -> (
+      match Value.order_compare a b with
+      | Ok c -> c
+      | Error _ -> String.compare (Value.canonical_string a) (Value.canonical_string b))
+  | c -> c
 
 (** Missing values (a variable left unbound by an unmatched [optional]
     branch) always sort after any present value -- "nulls last" -- for

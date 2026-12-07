@@ -447,9 +447,12 @@ instant < instant
 two values of the same non-ordered type: `string = string`, `URI = URI`,
 `boolean = boolean`, `atom = atom`.
 
-**Numeric promotion**: an `integer` compared against a `decimal` is
-promoted to a decimal at scale 0 before comparing, so `5 < 5.5` and
-`5.0 = 5` both hold. An `integer` compared against a `year` is likewise
+**Numeric promotion**: an `integer` compared against a `decimal` with
+`<`, `<=`, `>`, `>=` or `between` is promoted to a decimal at scale 0
+before comparing, so `5 < 5.5` and `5 <= 5.0` both hold. Equality is not
+promoted: `=` and `!=` stay type-strict (see above), so `5.0 = 5` is
+false, and `V = 5` matches the integer `5` but not the decimal `5.0`. An
+`integer` compared against a `year` is likewise
 promoted (so `Year >= 1900` works on a `birth_year` year value); this
 promotion is intentionally narrow and does **not** extend to `date` or
 `year_month` -- a year is never silently treated as a date.
@@ -497,7 +500,12 @@ optional variable are still deduplicated together). `order by` on a
 variable that's `null` in some rows uses a fixed policy -- **nulls
 last**, for both `ascending` and `descending` -- so ordering is
 deterministic regardless of how many rows have an unmatched optional
-value.
+value. A column holding several types is sorted by type first, in the
+order numbers (integers and decimals together), years, year-months,
+dates, instants, booleans, atoms, strings, language-tagged strings,
+URIs; values of the same type are then sorted normally (numbers
+numerically, text alphabetically), and `descending` reverses that order
+(nulls still last).
 
 ### Example
 
@@ -883,8 +891,9 @@ applicable:
 | `literal_type_mismatch` | A literal's type never occurs at that argument position in the compiled data. |
 | `comparison_type_mismatch` | A `<`/`<=`/`>`/`>=`/`between` comparison can never succeed for the inferred types on both sides (e.g. `date` vs `integer`); includes `leftType`, `rightType`, and a `suggestion` when one applies. |
 | `disconnected_query` | The query's patterns split into more than one connected component (see [Query protections](#query-protections)); includes `groups`, one entry per disconnected component. |
-| `unbound_projection` | A `find` variable never appears in `where`. |
-| `unbound_order_variable` | An `order by` variable never appears in `where`. |
+| `unbound_projection` | A `find` variable is not bound by any pattern in `where` (a variable used only in a comparison or a `not` block is not bound). |
+| `unbound_order_variable` | An `order by` variable is not bound by any pattern in `where`. |
+| `unbound_comparison_variable` | A comparison uses a variable that no pattern binds (e.g. `Y = P` where only `P` appears in a pattern); includes `variable`. |
 | `unsafe_negation` | A `not` block uses a variable not bound by any positive clause elsewhere in the query. |
 | `invalid_contains` | A misuse of [`contains`](#text-search-contains): no variable on the left, no quoted text on the right, text that is empty or longer than 200 characters, or a variable that only holds non-text values. |
 | `invalid_count` | A misuse of [`count(Var)`](#counting): counting a variable that is also a plain `find` column, or `order by` on something that is not a `find` column in a query with a count. |

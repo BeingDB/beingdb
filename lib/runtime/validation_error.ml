@@ -31,6 +31,8 @@ type t =
     }
   | Unbound_projection of { variable : string }
   | Unbound_order_variable of { variable : string }
+  | Unbound_comparison_variable of { variable : string; line : int option; column : int option }
+      (** A comparison uses a variable that no pattern binds. *)
   | Unsafe_negation of { variables : string list }
   | Invalid_optional_scope of { message : string }
   | Invalid_alternative_scope of { message : string }
@@ -55,6 +57,7 @@ let code = function
   | Comparison_type_mismatch _ -> "comparison_type_mismatch"
   | Unbound_projection _ -> "unbound_projection"
   | Unbound_order_variable _ -> "unbound_order_variable"
+  | Unbound_comparison_variable _ -> "unbound_comparison_variable"
   | Unsafe_negation _ -> "unsafe_negation"
   | Invalid_optional_scope _ -> "invalid_optional_scope"
   | Invalid_alternative_scope _ -> "invalid_alternative_scope"
@@ -69,6 +72,7 @@ let line = function
   | Arity_mismatch { line; _ }
   | Literal_type_mismatch { line; _ }
   | Comparison_type_mismatch { line; _ }
+  | Unbound_comparison_variable { line; _ }
   | Invalid_contains { line; _ } ->
       line
   | Unbound_projection _ | Unbound_order_variable _ | Unsafe_negation _ | Invalid_optional_scope _ | Invalid_alternative_scope _
@@ -80,7 +84,8 @@ let column = function
   | Unknown_predicate { column; _ }
   | Arity_mismatch { column; _ }
   | Literal_type_mismatch { column; _ }
-  | Comparison_type_mismatch { column; _ } ->
+  | Comparison_type_mismatch { column; _ }
+  | Unbound_comparison_variable { column; _ } ->
       column
   | Unbound_projection _ | Unbound_order_variable _ | Unsafe_negation _ | Invalid_optional_scope _ | Invalid_alternative_scope _
   | Invalid_count _ | Invalid_aggregate _ | Invalid_contains _ | Disconnected_query _ ->
@@ -99,6 +104,8 @@ let message = function
   | Comparison_type_mismatch { message; _ } -> message
   | Unbound_projection { variable } -> Printf.sprintf "'find' projects unbound variable %s" variable
   | Unbound_order_variable { variable } -> Printf.sprintf "'order by' references unbound variable %s" variable
+  | Unbound_comparison_variable { variable; _ } ->
+      Printf.sprintf "Comparison uses variable %s, which no pattern binds; add a pattern that gives %s a value" variable variable
   | Unsafe_negation { variables } ->
       Printf.sprintf "'not' block uses variable(s) not bound outside it: %s" (String.concat ", " variables)
   | Invalid_optional_scope { message } -> message
@@ -128,7 +135,8 @@ let to_json (e : t) : Yojson.Safe.t =
     | Comparison_type_mismatch { left_type; right_type; suggestion; _ } ->
         [ ("leftType", `String left_type); ("rightType", `String right_type) ]
         @ (match suggestion with Some s -> [ ("suggestion", `String s) ] | None -> [])
-    | Unbound_projection { variable } | Unbound_order_variable { variable } -> [ ("variable", `String variable) ]
+    | Unbound_projection { variable } | Unbound_order_variable { variable } | Unbound_comparison_variable { variable; _ } ->
+        [ ("variable", `String variable) ]
     | Unsafe_negation { variables } -> [ ("variables", `List (List.map (fun s -> `String s) variables)) ]
     | Disconnected_query { groups; _ } ->
         [ ("groups", `List (List.map (fun g -> `List (List.map (fun s -> `String s) g)) groups)) ]

@@ -118,6 +118,35 @@ let test_load_facts_file_arity_mismatch () =
       cleanup dir;
       Lwt.return_unit)
 
+let test_load_facts_file_appends () =
+  with_store (fun store ->
+      let dir = create_test_pack "facts_append" in
+      let load name contents =
+        let path = Filename.concat dir name in
+        write_file path contents;
+        let* result = Repl_support.load_facts_file store path in
+        match result with Ok summaries -> Lwt.return summaries | Error e -> Alcotest.fail e
+      in
+      let state () =
+        let* facts = Pack_backend.query_all store "person" in
+        let* m = Pack_backend.get_manifest store "person" in
+        match m with
+        | Some m -> Lwt.return (List.length facts, m.Manifest.fact_count, m.Manifest.arity)
+        | None -> Alcotest.fail "missing manifest"
+      in
+      let* _ = load "a.pl" "person(alice).\n" in
+      let* second = load "b.pl" "person(bob).\nperson(alice).\n" in
+      Alcotest.(check (list string)) "append summary" [ "person (1 new, 2 facts)" ] second;
+      let* facts, counted, arity = state () in
+      Alcotest.(check (list int)) "facts, manifest count, arity" [ 2; 2; 1 ] [ facts; counted; arity ];
+      let* third = load "c.pl" "person(carol, dave).\n" in
+      Alcotest.(check (list string)) "arity change rejected"
+        [ "person: arity 2 does not match the stored person/1, not written" ] third;
+      let* facts, counted, arity = state () in
+      Alcotest.(check (list int)) "unchanged after rejection" [ 2; 2; 1 ] [ facts; counted; arity ];
+      cleanup dir;
+      Lwt.return_unit)
+
 let test_load_facts_file_missing () =
   with_store (fun store ->
       let* result = Repl_support.load_facts_file store "/nonexistent/path/x.pl" in
@@ -165,6 +194,7 @@ let () =
           Alcotest.test_case "compiles declarations" `Quick test_load_facts_file_declarations;
           Alcotest.test_case "reports parse errors" `Quick test_load_facts_file_reports_parse_errors;
           Alcotest.test_case "arity mismatch not written" `Quick test_load_facts_file_arity_mismatch;
+          Alcotest.test_case "appends consistently" `Quick test_load_facts_file_appends;
           Alcotest.test_case "missing file" `Quick test_load_facts_file_missing;
         ] );
       ("run_queries_file", [ Alcotest.test_case "runs blank-line separated queries" `Quick test_run_queries_file ]);

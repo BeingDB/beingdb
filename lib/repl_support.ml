@@ -51,16 +51,32 @@ let load_facts_file store path =
               let group = List.rev (Hashtbl.find by_predicate predicate) in
               let arities = List.map (fun (f : Fact.t) -> List.length f.arguments) group |> List.sort_uniq compare in
               match arities with
-              | [ arity ] ->
-                  let mine = List.filter (fun (it : Parse_declaration.item) -> it.name = predicate) declarations in
-                  let declaration, warnings = Parse_declaration.select ~predicate ~arity mine in
-                  let* () =
-                    Pack_backend.write_predicate_batch ?declaration store predicate group
-                      (Printf.sprintf "repl :load %s" path)
-                  in
-                  Lwt.return
-                    (Printf.sprintf "%s (%d facts)" predicate (List.length group)
-                    :: List.map (fun w -> "declaration warning: " ^ w) warnings)
+              | [ arity ] -> (
+                  let* existing = Pack_backend.get_manifest store predicate in
+                  match existing with
+                  | Some m when m.Manifest.arity <> arity ->
+                      Lwt.return
+                        [
+                          Printf.sprintf "%s: arity %d does not match the stored %s/%d, not written" predicate arity predicate
+                            m.Manifest.arity;
+                        ]
+                  | _ ->
+                      let mine = List.filter (fun (it : Parse_declaration.item) -> it.name = predicate) declarations in
+                      let declaration, warnings = Parse_declaration.select ~predicate ~arity mine in
+                      let declaration =
+                        match (declaration, existing) with None, Some m -> m.Manifest.declaration | d, _ -> d
+                      in
+                      (* Append: the manifest is recomputed over stored and new facts together. *)
+                      let* stored = if Option.is_none existing then Lwt.return [] else Pack_backend.query_all store predicate in
+                      let combined = Pack_layout.distinct_facts (stored @ group) in
+                      let* () =
+                        Pack_backend.write_predicate_batch ?declaration store predicate combined
+                          (Printf.sprintf "repl :load %s" path)
+                      in
+                      Lwt.return
+                        (Printf.sprintf "%s (%d new, %d facts)" predicate (List.length combined - List.length stored)
+                           (List.length combined)
+                        :: List.map (fun w -> "declaration warning: " ^ w) warnings))
               | _ -> Lwt.return [ Printf.sprintf "%s: arity mismatch, not written" predicate ])
             predicates
         in

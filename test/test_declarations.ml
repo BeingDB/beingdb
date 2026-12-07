@@ -415,44 +415,53 @@ let test_failed_compile_keeps_pack () =
   Alcotest.(check int) "person kept" 2 person_count;
   Alcotest.(check int) "knows kept" 1 knows_count
 
-(* Directories next to [dir] whose names start with its basename. *)
-let siblings dir =
-  let base = Filename.basename dir in
-  Sys.readdir (Filename.dirname dir)
-  |> Array.to_list
-  |> List.filter (fun n -> n <> base && String.starts_with ~prefix:base n)
-  |> List.sort String.compare
-
-let test_publish_touches_only_its_own_dirs () =
-  let git_dir = temp_dir "git" and pack_dir = temp_dir "pack" in
-  let keep suffix =
-    let d = pack_dir ^ suffix in
-    Unix.mkdir d 0o755;
-    Out_channel.with_open_text (Filename.concat d "keep.txt") (fun oc -> output_string oc "mine");
-    d
-  in
-  let unrelated = [ keep ".staging"; keep ".previous" ] in
+(* Compile [person.pl] into [parent/name] (via [paths], each a spelling of
+   that destination); returns each run's success, the pack's person count
+   and the entries left in [parent]. *)
+let compile_in_parent ?(before = fun _ -> ()) name paths =
+  let git_dir = temp_dir "git" and parent = temp_dir "parent" in
+  let pack_dir = Filename.concat parent name in
+  before pack_dir;
   let results, person_count =
     run
       (let open Lwt.Syntax in
        let* git = Git_backend.init git_dir in
        let* () = Git_backend.write_predicate git "person.pl" "person(alice).\nperson(bob).\n" in
-       let* first = Cli_compile.run_compile git_dir (pack_dir ^ "/") in
-       let* second = Cli_compile.run_compile git_dir (pack_dir ^ "//") in
+       let* results = Lwt_list.map_s (fun p -> Cli_compile.run_compile git_dir (p pack_dir)) paths in
        let* pack = Pack_backend.init ~readonly:true pack_dir in
        let* person_count = Pack_backend.predicate_fact_count pack "person" in
-       Lwt.return ([ first; second ], person_count))
+       Lwt.return (results, person_count))
   in
-  let survivors = List.filter (fun d -> Sys.file_exists (Filename.concat d "keep.txt")) unrelated in
-  let leftovers = siblings pack_dir in
+  let entries = List.sort String.compare (Array.to_list (Sys.readdir parent)) in
   let inside = List.filter (fun n -> String.starts_with ~prefix:"." n) (Array.to_list (Sys.readdir pack_dir)) in
-  List.iter cleanup ([ git_dir; pack_dir ] @ unrelated);
+  List.iter cleanup [ git_dir; parent ];
+  (results, person_count, entries, inside)
+
+let test_publish_touches_only_its_own_dirs () =
+  let keep pack_dir suffix =
+    let d = pack_dir ^ suffix in
+    Unix.mkdir d 0o755;
+    Out_channel.with_open_text (Filename.concat d "keep.txt") (fun oc -> output_string oc "mine")
+  in
+  let results, person_count, entries, inside =
+    compile_in_parent
+      ~before:(fun pack_dir ->
+        keep pack_dir ".staging";
+        keep pack_dir ".previous")
+      "pack"
+      [ (fun p -> p ^ "/"); (fun p -> p ^ "//") ]
+  in
   Alcotest.(check (list bool)) "trailing slashes compile" [ true; true ] results;
   Alcotest.(check int) "pack readable" 2 person_count;
-  Alcotest.(check int) "unrelated dirs untouched" 2 (List.length survivors);
-  Alcotest.(check (list string)) "no dirs of ours left beside the pack"
-    (List.sort String.compare (List.map Filename.basename unrelated)) leftovers;
+  Alcotest.(check (list string)) "unrelated dirs untouched, none of ours left" [ "pack"; "pack.previous"; "pack.staging" ] entries;
   Alcotest.(check (list string)) "nothing staged inside the pack" [] inside
+
+let test_publish_long_pack_name () =
+  let name = String.make 240 'p' in
+  let results, person_count, entries, _ = compile_in_parent name [ Fun.id; Fun.id ] in
+  Alcotest.(check (list bool)) "compiles twice" [ true; true ] results;
+  Alcotest.(check int) "pack readable" 2 person_count;
+  Alcotest.(check (list string)) "nothing left beside the pack" [ name ] entries
 
 let test_publish_rolls_back () =
   let pack_dir = temp_dir "pack" and previous = temp_dir "previous" in
@@ -500,6 +509,7 @@ let () =
           Alcotest.test_case "compile from Git" `Quick test_compile_from_git;
           Alcotest.test_case "failed compile keeps pack" `Quick test_failed_compile_keeps_pack;
           Alcotest.test_case "publish touches only its own dirs" `Quick test_publish_touches_only_its_own_dirs;
+          Alcotest.test_case "publish long pack name" `Quick test_publish_long_pack_name;
           Alcotest.test_case "publish rolls back" `Quick test_publish_rolls_back;
         ] );
     ]

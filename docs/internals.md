@@ -269,10 +269,13 @@ A comparison between two *ordered* types that are not mutually
 compatible (e.g. a `Date` argument compared against an `Integer`
 literal) is treated as a genuine error and aborts the query (see
 ["Comparison semantics"](#4-comparison-semantics)) rather than silently
-returning zero rows; a comparison against a *non-ordered* type sharing a
-mixed-type position (e.g. a `String` sharing a position with `Integer`
-values) is silently excluded, matching the schema-inference design
-below.
+returning zero rows. The range lookup itself passes such a fact through,
+and the query's comparison post-filter raises the error only if that row
+survives the query's joins, so an incomparable value in a row the query
+would exclude anyway (e.g. another group's date) never fails it. A
+comparison against a *non-ordered* type sharing a mixed-type position
+(e.g. a `String` sharing a position with `Integer` values) is silently
+excluded, matching the schema-inference design below.
 
 ## 4. Comparison semantics
 

@@ -11,7 +11,9 @@
       argument [i] lies within the (inclusive when the flag is [true])
       bounds under {!Value.order_compare}; values of non-ordered types
       are silently excluded, while an ordered value that cannot be
-      compared with the bound is an [Error]. No bounds -> [Ok []].
+      compared with the bound is included, so the caller's own check
+      reports the type error only for rows it would otherwise keep.
+      No bounds -> [Ok []].
     - [query_all]/[sample_facts]: all facts of a predicate, or at most
       [limit] of them (default 20).
     - [list_predicates]/[get_manifest]: compiled predicate names and

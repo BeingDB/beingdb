@@ -98,11 +98,40 @@ let test_range_lookup () =
   | Ok fs -> Alcotest.(check (list string)) "non-ordered string excluded" [ "x" ] (first_args fs)
   | Error e -> Alcotest.fail e);
   (match range "opened" 1 ~lower:(Some (Value.Integer 1979L, true)) ~upper:None with
-  | Ok _ -> Alcotest.fail "expected date/integer mismatch error"
-  | Error _ -> ());
+  | Ok fs -> Alcotest.(check (list string)) "incomparable values left to the query" [ "ex1"; "ex2" ] (first_args fs)
+  | Error e -> Alcotest.fail e);
   match range "born" 1 ~lower:None ~upper:None with
   | Ok fs -> Alcotest.(check int) "no bounds" 0 (List.length fs)
   | Error e -> Alcotest.fail e
+
+let execute_core ?(store = store) text =
+  match Query_parser.parse_query_result text with
+  | Error e -> Alcotest.failf "parse error: %s" e
+  | Ok q -> run (Engine.execute store q)
+
+let test_range_type_errors () =
+  (match execute_core "opened(E, D), D >= 1979" with
+  | Error _ -> ()
+  | Ok _ -> Alcotest.fail "a date compared with an integer must still fail");
+  (* g2's date is in the same column, but the join excludes it. *)
+  let measures =
+    Memory_store.of_facts
+      [
+        Fact.make "selected" [ Value.Atom "g1" ];
+        Fact.make "measure" [ Value.Atom "g1"; Value.Integer 5L ];
+        Fact.make "measure" [ Value.Atom "g2"; mkdate 2020 1 1 ];
+      ]
+  in
+  match execute_core ~store:measures "selected(G), measure(G, V), V > 3" with
+  | Ok r -> Alcotest.(check (list string)) "join filters before the comparison" [ "G=g1;V=5" ] (binding_strings r)
+  | Error e -> Alcotest.fail e
+
+let test_year_integer_extremes () =
+  Alcotest.(check (list string)) "no year exceeds max int64" [] (binding_strings (core "born(P, Y), Y > 9223372036854775807"));
+  Alcotest.(check bool) "year < max int64" true
+    (match Value.order_compare (Value.Year 2020) (Value.Integer Int64.max_int) with Ok c -> c < 0 | Error _ -> false);
+  Alcotest.(check bool) "year > min int64" true
+    (match Value.order_compare (Value.Year 2020) (Value.Integer Int64.min_int) with Ok c -> c > 0 | Error _ -> false)
 
 let test_range_query () =
   let r = core "born(P, Y), Y between 1940 and 1960" in
@@ -289,6 +318,32 @@ let test_order_by_keys_in_order () =
     [ "A=bob,W=work3"; "A=alice,W=work1"; "A=alice,W=work2" ]
     (render (dsl "find A, W\nwhere\n  created_by(W, A)\norder by\n  A descending,\n  W ascending\n"))
 
+let test_order_by_mixed_types () =
+  let mixed =
+    Memory_store.of_facts
+      [
+        Fact.make "n" [ Value.Atom "a"; Value.Integer 2L ];
+        Fact.make "n" [ Value.Atom "b"; Value.Integer 10L ];
+        Fact.make "n" [ Value.Atom "c"; Value.String "15" ];
+        Fact.make "n" [ Value.Atom "d"; Value.Decimal (Decimal.make 25L 1) ];
+      ]
+  in
+  let sorted direction =
+    row_strings (snd (dsl ~store:mixed ("find V\nwhere\n  n(K, V)\norder by V " ^ direction ^ "\n")))
+  in
+  let ascending = sorted "ascending" in
+  Alcotest.(check (list string)) "numbers first, numerically" [ "2"; "2.5"; "10"; "15" ] ascending;
+  Alcotest.(check (list string)) "descending is the reverse" (List.rev ascending) (sorted "descending")
+
+let test_comparison_only_variables () =
+  Alcotest.(check (list string)) "projected and compared, never bound"
+    [ "unbound_comparison_variable"; "unbound_projection" ]
+    (dsl_errors "find Y\nwhere\n  person(P)\n  Y = P\n");
+  Alcotest.(check (list string)) "compared, never bound" [ "unbound_comparison_variable" ]
+    (dsl_errors "find P\nwhere\n  person(P)\n  Y = P\n");
+  Alcotest.(check (list string)) "bound inside not: only the existing negation rule applies" [ "unsafe_negation" ]
+    (dsl_errors "find P\nwhere\n  person(P)\n  not\n    born(P, Y)\n    Y < 1900\n")
+
 let test_count_syntax_and_errors () =
   Alcotest.(check (list string)) "case and spacing" [ "A=alice,count(W)=2" ]
     (render (dsl "find A, COUNT ( W )\nwhere\n  created_by(W, A)\norder by count( W ) desc\nlimit 1\n"));
@@ -440,6 +495,8 @@ let () =
       ( "Queries",
         [
           Alcotest.test_case "range query" `Quick test_range_query;
+          Alcotest.test_case "range type errors" `Quick test_range_type_errors;
+          Alcotest.test_case "year vs integer extremes" `Quick test_year_integer_extremes;
           Alcotest.test_case "join" `Quick test_join;
           Alcotest.test_case "bindings" `Quick test_bindings;
           Alcotest.test_case "pagination" `Quick test_pagination;
@@ -454,6 +511,8 @@ let () =
           Alcotest.test_case "distinct and nulls" `Quick test_count_distinct_and_nulls;
           Alcotest.test_case "overall" `Quick test_count_overall;
           Alcotest.test_case "order-by keys in order" `Quick test_order_by_keys_in_order;
+          Alcotest.test_case "order by mixed types" `Quick test_order_by_mixed_types;
+          Alcotest.test_case "comparison-only variables" `Quick test_comparison_only_variables;
           Alcotest.test_case "syntax and errors" `Quick test_count_syntax_and_errors;
         ] );
       ( "sum, avg, min, max",

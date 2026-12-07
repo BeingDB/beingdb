@@ -10,6 +10,7 @@ module Sync = Irmin.Sync.Make (Store)
 
 let pull_updates git_path remote_url branch =
   Mirage_crypto_rng_unix.use_default ();
+  let ok =
   Lwt_main.run
     (let* () = Lwt_io.printl "BeingDB Pull" in
      let* () = Lwt_io.printlf "Store:  %s" git_path in
@@ -34,10 +35,10 @@ let pull_updates git_path remote_url branch =
          | Ok (`Head _) ->
              let* () = Lwt_io.printl "Successfully pulled updates" in
              let* () = Lwt_io.printlf "Git store updated at: %s" git_path in
-             Lwt.return_unit
+             Lwt.return_true
          | Ok `Empty ->
              let* () = Lwt_io.printl "No updates (remote is empty)" in
-             Lwt.return_unit
+             Lwt.return_true
          | Error (`Msg msg) ->
              let* () = Lwt_io.eprintlf "Pull failed: %s" msg in
              Lwt.fail_with msg
@@ -71,7 +72,7 @@ let pull_updates git_path remote_url branch =
            let* () = Lwt_io.eprintl "Check:" in
            let* () = Lwt_io.eprintl "1. The URL is correct (organization/user and repo name)" in
            let* () = Lwt_io.eprintl "2. For private repos, use a token: https://TOKEN@github.com/user/repo.git" in
-           Lwt.return_unit
+           Lwt.return_false
          else if is_network_error then
            (* Network/proxy issue *)
            let* () = Lwt_io.eprintl "Network connection failed" in
@@ -84,7 +85,7 @@ let pull_updates git_path remote_url branch =
            let* () = Lwt_io.eprintl "3. Use manual workflow:" in
            let* () = Lwt_io.eprintl "   cd <repo> && git pull" in
            let* () = Lwt_io.eprintlf "   beingdb-import --input <repo> --git %s" git_path in
-           Lwt.return_unit
+           Lwt.return_false
          else
            let* () = Lwt_io.eprintlf "Pull failed: %s" error_msg in
            let* () = Lwt_io.eprintl "" in
@@ -92,7 +93,9 @@ let pull_updates git_path remote_url branch =
            let* () = Lwt_io.eprintlf "- Ensure Git store exists at: %s" git_path in
            let* () = Lwt_io.eprintl "- Check network connectivity" in
            let* () = Lwt_io.eprintl "- Verify remote URL is correct" in
-           Lwt.return_unit))
+           Lwt.return_false))
+  in
+  if not ok then exit 1
 
 let git_path =
   let doc = "Local Irmin Git store directory" in

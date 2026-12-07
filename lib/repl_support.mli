@@ -19,12 +19,15 @@ val load_kind_of_filename : string -> load_kind
 
 (** Parse every fact in [path] (predicate source syntax, one fact per
     line, same as a compiled predicate file), group by predicate name,
-    and batch-write each group into [store] -- the moral equivalent of
-    `beingdb compile` for a single ad-hoc file. Returns one human-readable
-    summary line per predicate group (e.g. ["created (3 facts)"] or
-    ["created: arity mismatch"]), plus any per-line parse errors appended
-    at the end. [Error msg] only for whole-file failures (e.g. the file
-    cannot be read, or it contains no recognizable facts at all). *)
+    and append each group to [store]: facts already stored are kept,
+    repeats are stored once, and the predicate's manifest is recomputed
+    over the combined facts. A group whose arity differs from the stored
+    predicate's is not written. Returns one human-readable summary line
+    per predicate group (e.g. ["created (2 new, 5 facts)"] or
+    ["created: arity mismatch, not written"]), plus any per-line parse
+    errors appended at the end. [Error msg] only for whole-file failures
+    (e.g. the file cannot be read, or it contains no recognizable facts
+    at all). *)
 val load_facts_file : Pack_backend.t -> string -> (string list, string) result Lwt.t
 
 (** Run every query in [path] (find/where queries separated by blank
