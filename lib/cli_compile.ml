@@ -142,17 +142,61 @@ let rec remove_tree path =
       Sys.rmdir path
   | _ -> Sys.remove path
 
-(** Replace [pack_path] with the fully built [staging] directory. *)
-let publish ~staging pack_path =
-  let previous = pack_path ^ ".previous" in
-  remove_tree previous;
-  if Sys.file_exists pack_path then Sys.rename pack_path previous;
-  Sys.rename staging pack_path;
-  remove_tree previous
+(** Replace [pack_path] with the fully built [staging] directory, moving
+    any existing pack onto the empty directory [previous] first and
+    putting it back if the swap fails. *)
+let publish ~staging ~previous pack_path =
+  let had_pack = Sys.file_exists pack_path in
+  if had_pack then Sys.rename pack_path previous;
+  match Sys.rename staging pack_path with
+  | () -> ()
+  | exception e ->
+      if had_pack then Sys.rename previous pack_path;
+      raise e
 
-(** Compile [git_path] into [pack_path]; returns [false] (leaving
-    [pack_path] untouched) if any predicate fails validation. *)
-let run_compile git_path pack_path =
+(** [path] without trailing slashes, so sibling paths are derived next to
+    the pack rather than inside it. *)
+let normalize_destination path =
+  let rec strip p =
+    if String.length p > 1 && String.ends_with ~suffix:"/" p then strip (String.sub p 0 (String.length p - 1)) else p
+  in
+  let p = strip path in
+  match Filename.basename p with
+  | "." | ".." | "/" | "" -> Error (Printf.sprintf "Pack path must name a directory: %s" path)
+  | _ -> Ok p
+
+(* A new, uniquely named directory next to [dest], owned by this run. *)
+let fresh_sibling dest suffix =
+  Filename.temp_dir ~temp_dir:(Filename.dirname dest) ~perms:0o755 (Filename.basename dest ^ suffix) ""
+
+(** Build every prepared predicate into a staging directory and publish
+    it at [dest]. Only directories created here are ever removed. *)
+let build_and_publish dest results =
+  let staging = fresh_sibling dest ".staging-" in
+  let previous = fresh_sibling dest ".previous-" in
+  Lwt.catch
+    (fun () ->
+      let* pack = Pack_backend.init ~fresh:true staging in
+      let* () =
+        Lwt_list.iter_s
+          (fun (name, prepared, _) -> match prepared with Some p -> write_prepared pack name p | None -> Lwt.return_unit)
+          results
+      in
+      let* () = Pack_backend.close_repo (Pack_backend.Store.repo pack) in
+      publish ~staging ~previous dest;
+      (try remove_tree previous
+       with e -> Printf.eprintf "  Warning: could not remove old pack %s: %s\n%!" previous (Printexc.to_string e));
+      Lwt.return_ok ())
+    (fun e ->
+      (try remove_tree staging with _ -> ());
+      (* Non-empty only if restoring the old pack failed, in which case it holds that pack. *)
+      (try Sys.rmdir previous with Sys_error _ -> ());
+      let kept = if Sys.file_exists previous then Printf.sprintf "; previous pack kept at %s" previous else "" in
+      Lwt.return_error (Printexc.to_string e ^ kept))
+
+(** Compile [git_path] into [dest] (the normalized [pack_path]); returns
+    [false], leaving the pack untouched, if anything fails. *)
+let compile_to git_path pack_path dest =
   let* () = Lwt_io.printl "BeingDB Compile" in
   let* () = Lwt_io.printlf "Source: Irmin Git (%s)" git_path in
   let* () = Lwt_io.printlf "Target: Pack (%s)" pack_path in
@@ -186,21 +230,23 @@ let run_compile git_path pack_path =
     let* () = Lwt_io.eprintlf "Pack store left unchanged: %s" pack_path in
     Lwt.return false
   else
-    (* Build into a sibling staging directory, then swap it in *)
-    let staging = pack_path ^ ".staging" in
-    remove_tree staging;
-    let* pack = Pack_backend.init ~fresh:true staging in
-    let* () =
-      Lwt_list.iter_s
-        (fun (name, prepared, _) -> match prepared with Some p -> write_prepared pack name p | None -> Lwt.return_unit)
-        results
-    in
-    let* () = Pack_backend.close_repo (Pack_backend.Store.repo pack) in
-    publish ~staging pack_path;
-    let* () = Lwt_io.printl "Compilation complete!" in
-    let* () = Lwt_io.printlf "Predicates: %d" (List.length predicates) in
-    let* () = Lwt_io.printlf "Total facts: %d" total_facts in
-    Lwt.return true
+    let* published = build_and_publish dest results in
+    match published with
+    | Error e ->
+        let* () = Lwt_io.eprintlf "Compilation failed while writing the pack: %s" e in
+        Lwt.return false
+    | Ok () ->
+        let* () = Lwt_io.printl "Compilation complete!" in
+        let* () = Lwt_io.printlf "Predicates: %d" (List.length predicates) in
+        let* () = Lwt_io.printlf "Total facts: %d" total_facts in
+        Lwt.return true
+
+let run_compile git_path pack_path =
+  match normalize_destination pack_path with
+  | Ok dest -> compile_to git_path pack_path dest
+  | Error e ->
+      let* () = Lwt_io.eprintl e in
+      Lwt.return false
 
 let compile_all git_path pack_path = if not (Lwt_main.run (run_compile git_path pack_path)) then exit 1
 
