@@ -7,7 +7,7 @@ binary for Linux on x86-64 and arm64. It needs no OCaml and no extra libraries,
 only glibc 2.35 or later (Ubuntu 22.04, Debian 12 or newer):
 
 ```bash
-version=0.5.4
+version=0.5.5
 arch=x86_64    # or arm64
 curl -fsSL "https://github.com/beingdb/beingdb/releases/download/v$version/beingdb-$version-linux-$arch.tar.gz" | tar xz
 ./beingdb-$version-linux-$arch/beingdb --version
