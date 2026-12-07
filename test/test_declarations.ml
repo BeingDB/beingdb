@@ -415,6 +415,59 @@ let test_failed_compile_keeps_pack () =
   Alcotest.(check int) "person kept" 2 person_count;
   Alcotest.(check int) "knows kept" 1 knows_count
 
+(* Directories next to [dir] whose names start with its basename. *)
+let siblings dir =
+  let base = Filename.basename dir in
+  Sys.readdir (Filename.dirname dir)
+  |> Array.to_list
+  |> List.filter (fun n -> n <> base && String.starts_with ~prefix:base n)
+  |> List.sort String.compare
+
+let test_publish_touches_only_its_own_dirs () =
+  let git_dir = temp_dir "git" and pack_dir = temp_dir "pack" in
+  let keep suffix =
+    let d = pack_dir ^ suffix in
+    Unix.mkdir d 0o755;
+    Out_channel.with_open_text (Filename.concat d "keep.txt") (fun oc -> output_string oc "mine");
+    d
+  in
+  let unrelated = [ keep ".staging"; keep ".previous" ] in
+  let results, person_count =
+    run
+      (let open Lwt.Syntax in
+       let* git = Git_backend.init git_dir in
+       let* () = Git_backend.write_predicate git "person.pl" "person(alice).\nperson(bob).\n" in
+       let* first = Cli_compile.run_compile git_dir (pack_dir ^ "/") in
+       let* second = Cli_compile.run_compile git_dir (pack_dir ^ "//") in
+       let* pack = Pack_backend.init ~readonly:true pack_dir in
+       let* person_count = Pack_backend.predicate_fact_count pack "person" in
+       Lwt.return ([ first; second ], person_count))
+  in
+  let survivors = List.filter (fun d -> Sys.file_exists (Filename.concat d "keep.txt")) unrelated in
+  let leftovers = siblings pack_dir in
+  let inside = List.filter (fun n -> String.starts_with ~prefix:"." n) (Array.to_list (Sys.readdir pack_dir)) in
+  List.iter cleanup ([ git_dir; pack_dir ] @ unrelated);
+  Alcotest.(check (list bool)) "trailing slashes compile" [ true; true ] results;
+  Alcotest.(check int) "pack readable" 2 person_count;
+  Alcotest.(check int) "unrelated dirs untouched" 2 (List.length survivors);
+  Alcotest.(check (list string)) "no dirs of ours left beside the pack"
+    (List.sort String.compare (List.map Filename.basename unrelated)) leftovers;
+  Alcotest.(check (list string)) "nothing staged inside the pack" [] inside
+
+let test_publish_rolls_back () =
+  let pack_dir = temp_dir "pack" and previous = temp_dir "previous" in
+  Out_channel.with_open_text (Filename.concat pack_dir "old.txt") (fun oc -> output_string oc "old");
+  let missing_staging = pack_dir ^ ".missing" in
+  let raised =
+    match Cli_compile.publish ~staging:missing_staging ~previous pack_dir with
+    | () -> false
+    | exception Sys_error _ -> true
+  in
+  let restored = Sys.file_exists (Filename.concat pack_dir "old.txt") in
+  List.iter cleanup [ pack_dir; previous ];
+  Alcotest.(check bool) "swap failure reported" true raised;
+  Alcotest.(check bool) "old pack restored" true restored
+
 let () =
   Alcotest.run "BeingDB predicate declarations"
     [
@@ -446,5 +499,7 @@ let () =
           Alcotest.test_case "controller detailed JSON" `Quick test_controller_detailed;
           Alcotest.test_case "compile from Git" `Quick test_compile_from_git;
           Alcotest.test_case "failed compile keeps pack" `Quick test_failed_compile_keeps_pack;
+          Alcotest.test_case "publish touches only its own dirs" `Quick test_publish_touches_only_its_own_dirs;
+          Alcotest.test_case "publish rolls back" `Quick test_publish_rolls_back;
         ] );
     ]
