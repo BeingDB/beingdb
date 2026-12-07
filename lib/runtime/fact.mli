@@ -8,8 +8,10 @@ type t = { predicate : string; arguments : Value.t list }
 
 val make : string -> Value.t list -> t
 
-(** Deterministic fact ID: a SHA-256 hex digest of the canonical typed
-    proposition (predicate + arity + type-tagged canonical arguments).
+(** Deterministic fact ID: a SHA-256 hex digest of {!encode} (the
+    length-prefixed predicate, arity and type-tagged canonical arguments),
+    so distinct facts cannot share an ID regardless of the characters
+    their arguments contain.
     Type tags are part of the input, so [value(item, 1979)],
     [value(item, @1979)] and [value(item, "1979")] all produce different
     IDs. Stable across builds because it only depends on canonical typed

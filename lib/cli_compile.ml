@@ -5,14 +5,17 @@
 open Lwt.Syntax
 open Cmdliner
 
-let compile_predicate pack_store git_store predicate_name =
+(** Read, parse and validate one predicate without writing anything.
+    Returns [(Some (facts, declaration), false)] when it should be written,
+    [(None, false)] when it is skipped, and [(None, true)] on error. *)
+let prepare_predicate git_store predicate_name =
   (* Read predicate content from Irmin Git *)
   let* content_opt = Git_backend.read_predicate git_store predicate_name in
 
   match content_opt with
   | None ->
       let* () = Lwt_io.eprintlf "  Predicate not found: %s" predicate_name in
-      Lwt.return (0, false)
+      Lwt.return (None, false)
   | Some content ->
       let facts =
         String.split_on_char '\n' content
@@ -44,10 +47,10 @@ let compile_predicate pack_store git_store predicate_name =
       (* If all facts are invalid, skip this predicate entirely *)
       if List.length parsed_facts = 0 && List.length facts > 0 then
         let* () = Lwt_io.eprintlf "✗ %s (no valid facts - not predicate data)" predicate_name in
-        Lwt.return (0, false)
+        Lwt.return (None, false)
       else if List.length parsed_facts = 0 then
         let* () = Lwt_io.printlf "✓ %s (0 facts)" predicate_name in
-        Lwt.return (0, false)
+        Lwt.return (None, false)
       else
         (* Check arity consistency *)
         let arities = List.map (fun (_, args, _) -> List.length args) parsed_facts in
@@ -80,70 +83,105 @@ let compile_predicate pack_store git_store predicate_name =
               (List.init arity (fun i -> i))
         in
 
-        (* Only write if arity is consistent *)
-        let* () =
-          if List.length unique_arities > 1 then Lwt.return_unit
-          else
-            let items, parse_warnings = Parse_declaration.extract (String.split_on_char '\n' content) in
-            let declaration, select_warnings =
-              Parse_declaration.select ~predicate:predicate_name ~arity:(List.hd unique_arities) items
-            in
-            let* () =
-              Lwt_list.iter_s
-                (fun w -> Lwt_io.eprintlf "  Warning: %s: %s" predicate_name w)
-                (parse_warnings @ select_warnings)
-            in
-            (* Batch write: all facts in single commit *)
-            let facts = List.map (fun (_, args, _) -> Fact.make predicate_name args) parsed_facts in
-            let message = Printf.sprintf "Compile %s (%d facts)" predicate_name (List.length facts) in
-            Pack_backend.write_predicate_batch ?declaration pack_store predicate_name facts message
-        in
+        if List.length unique_arities > 1 then
+          let* () = Lwt_io.eprintlf "✗ %s (arity mismatch)" predicate_name in
+          Lwt.return (None, true)
+        else
+          let items, parse_warnings = Parse_declaration.extract (String.split_on_char '\n' content) in
+          let declaration, select_warnings =
+            Parse_declaration.select ~predicate:predicate_name ~arity:(List.hd unique_arities) items
+          in
+          let* () =
+            Lwt_list.iter_s
+              (fun w -> Lwt_io.eprintlf "  Warning: %s: %s" predicate_name w)
+              (parse_warnings @ select_warnings)
+          in
+          let facts = List.map (fun (_, args, _) -> Fact.make predicate_name args) parsed_facts in
+          let* () = Lwt_io.printlf "✓ %s (%d facts)" predicate_name (List.length facts) in
+          Lwt.return (Some (facts, declaration), false)
 
-        let fact_count = if List.length unique_arities > 1 then 0 else List.length parsed_facts in
-        let has_error = List.length unique_arities > 1 in
-        let* () = if has_error then Lwt_io.eprintlf "✗ %s (arity mismatch)" predicate_name else Lwt_io.printlf "✓ %s (%d facts)" predicate_name fact_count in
-        Lwt.return (fact_count, has_error)
+let write_prepared pack_store predicate_name (facts, declaration) =
+  (* Batch write: all facts in single commit *)
+  let message = Printf.sprintf "Compile %s (%d facts)" predicate_name (List.length facts) in
+  Pack_backend.write_predicate_batch ?declaration pack_store predicate_name facts message
 
-let compile_all git_path pack_path =
-  Lwt_main.run
-    (let* () = Lwt_io.printl "BeingDB Compile" in
-     let* () = Lwt_io.printlf "Source: Irmin Git (%s)" git_path in
-     let* () = Lwt_io.printlf "Target: Pack (%s)" pack_path in
-     let* () = Lwt_io.printl "" in
+let compile_predicate pack_store git_store predicate_name =
+  let* prepared, has_error = prepare_predicate git_store predicate_name in
+  match prepared with
+  | None -> Lwt.return (0, has_error)
+  | Some ((facts, _) as p) ->
+      let* () = write_prepared pack_store predicate_name p in
+      Lwt.return (List.length facts, has_error)
 
-     (* Initialize stores - pack with fresh=true to overwrite existing *)
-     let* git = Git_backend.init git_path in
-     let* pack = Pack_backend.init ~fresh:true pack_path in
+let rec remove_tree path =
+  match Unix.lstat path with
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> ()
+  | { Unix.st_kind = Unix.S_DIR; _ } ->
+      Array.iter (fun name -> remove_tree (Filename.concat path name)) (Sys.readdir path);
+      Sys.rmdir path
+  | _ -> Sys.remove path
 
-     (* List all predicates from Irmin Git *)
-     let* predicates = Git_backend.list_predicates git in
-     let* () = Lwt_io.printlf "Found %d predicates" (List.length predicates) in
-     let* () = Lwt_io.printl "" in
+(** Replace [pack_path] with the fully built [staging] directory. *)
+let publish ~staging pack_path =
+  let previous = pack_path ^ ".previous" in
+  remove_tree previous;
+  if Sys.file_exists pack_path then Sys.rename pack_path previous;
+  Sys.rename staging pack_path;
+  remove_tree previous
 
-     (* Compile each predicate *)
-     let* results =
-       Lwt_list.map_s
-         (fun predicate_name ->
-           let* count, has_error = compile_predicate pack git predicate_name in
-           Lwt.return (predicate_name, count, has_error))
-         predicates
-     in
+(** Compile [git_path] into [pack_path]; returns [false] (leaving
+    [pack_path] untouched) if any predicate fails validation. *)
+let run_compile git_path pack_path =
+  let* () = Lwt_io.printl "BeingDB Compile" in
+  let* () = Lwt_io.printlf "Source: Irmin Git (%s)" git_path in
+  let* () = Lwt_io.printlf "Target: Pack (%s)" pack_path in
+  let* () = Lwt_io.printl "" in
 
-     let total_facts = List.fold_left (fun acc (_name, count, _) -> acc + count) 0 results in
-     let failed_predicates = List.filter_map (fun (name, _, has_error) -> if has_error then Some name else None) results in
-     let error_count = List.length failed_predicates in
+  let* git = Git_backend.init git_path in
 
-     let* () = Lwt_io.printl "" in
-     let* () =
-       if error_count > 0 then
-         let* () = Lwt_io.eprintlf "Compilation failed with %d error(s)!" error_count in
-         Lwt_list.iter_s (fun pred -> Lwt_io.eprintlf "  Failed: %s" pred) failed_predicates
-       else Lwt_io.printl "Compilation complete!"
-     in
-     let* () = Lwt_io.printlf "Predicates: %d" (List.length predicates) in
-     let* () = Lwt_io.printlf "Total facts: %d" total_facts in
+  (* List all predicates from Irmin Git *)
+  let* predicates = Git_backend.list_predicates git in
+  let* () = Lwt_io.printlf "Found %d predicates" (List.length predicates) in
+  let* () = Lwt_io.printl "" in
 
-     if error_count > 0 then exit 1 else Lwt.return_unit)
+  (* Validate every predicate before touching the target pack *)
+  let* results =
+    Lwt_list.map_s
+      (fun predicate_name ->
+        let* prepared, has_error = prepare_predicate git predicate_name in
+        Lwt.return (predicate_name, prepared, has_error))
+      predicates
+  in
+
+  let count_of = function Some (facts, _) -> List.length facts | None -> 0 in
+  let total_facts = List.fold_left (fun acc (_, prepared, _) -> acc + count_of prepared) 0 results in
+  let failed_predicates = List.filter_map (fun (name, _, has_error) -> if has_error then Some name else None) results in
+  let error_count = List.length failed_predicates in
+
+  let* () = Lwt_io.printl "" in
+  if error_count > 0 then
+    let* () = Lwt_io.eprintlf "Compilation failed with %d error(s)!" error_count in
+    let* () = Lwt_list.iter_s (fun pred -> Lwt_io.eprintlf "  Failed: %s" pred) failed_predicates in
+    let* () = Lwt_io.eprintlf "Pack store left unchanged: %s" pack_path in
+    Lwt.return false
+  else
+    (* Build into a sibling staging directory, then swap it in *)
+    let staging = pack_path ^ ".staging" in
+    remove_tree staging;
+    let* pack = Pack_backend.init ~fresh:true staging in
+    let* () =
+      Lwt_list.iter_s
+        (fun (name, prepared, _) -> match prepared with Some p -> write_prepared pack name p | None -> Lwt.return_unit)
+        results
+    in
+    let* () = Pack_backend.close_repo (Pack_backend.Store.repo pack) in
+    publish ~staging pack_path;
+    let* () = Lwt_io.printl "Compilation complete!" in
+    let* () = Lwt_io.printlf "Predicates: %d" (List.length predicates) in
+    let* () = Lwt_io.printlf "Total facts: %d" total_facts in
+    Lwt.return true
+
+let compile_all git_path pack_path = if not (Lwt_main.run (run_compile git_path pack_path)) then exit 1
 
 let git_path =
   let doc = "Irmin Git store directory" in

@@ -393,6 +393,28 @@ let test_compile_from_git () =
       Alcotest.(check int) "query unaffected" 1 (json |> member "count" |> to_int)
   | _ -> Alcotest.fail "query failed"
 
+let test_failed_compile_keeps_pack () =
+  let git_dir = temp_dir "git" and pack_dir = temp_dir "pack" in
+  let ok, failed, person_count, knows_count =
+    run
+      (let open Lwt.Syntax in
+       let* git = Git_backend.init git_dir in
+       let* () = Git_backend.write_predicate git "person.pl" "person(alice).\nperson(bob).\n" in
+       let* () = Git_backend.write_predicate git "knows.pl" "knows(alice, bob).\n" in
+       let* ok = Cli_compile.run_compile git_dir pack_dir in
+       let* () = Git_backend.write_predicate git "knows.pl" "knows(alice, bob).\nknows(alice).\n" in
+       let* failed = Cli_compile.run_compile git_dir pack_dir in
+       let* pack = Pack_backend.init ~readonly:true pack_dir in
+       let* person_count = Pack_backend.predicate_fact_count pack "person" in
+       let* knows_count = Pack_backend.predicate_fact_count pack "knows" in
+       Lwt.return (ok, failed, person_count, knows_count))
+  in
+  List.iter cleanup [ git_dir; pack_dir ];
+  Alcotest.(check bool) "first compile succeeds" true ok;
+  Alcotest.(check bool) "second compile fails" false failed;
+  Alcotest.(check int) "person kept" 2 person_count;
+  Alcotest.(check int) "knows kept" 1 knows_count
+
 let () =
   Alcotest.run "BeingDB predicate declarations"
     [
@@ -423,5 +445,6 @@ let () =
         [
           Alcotest.test_case "controller detailed JSON" `Quick test_controller_detailed;
           Alcotest.test_case "compile from Git" `Quick test_compile_from_git;
+          Alcotest.test_case "failed compile keeps pack" `Quick test_failed_compile_keeps_pack;
         ] );
     ]

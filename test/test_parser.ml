@@ -193,6 +193,24 @@ let test_fact_id_type_distinct () =
   let ids = [ Fact.fact_id f1; Fact.fact_id f2; Fact.fact_id f3 ] in
   Alcotest.(check int) "all distinct" 3 (List.length (List.sort_uniq String.compare ids))
 
+let test_fact_id_delimiter_distinct () =
+  let f1 = Fact.make "pair" [ Value.String "a|string:b"; Value.String "c" ] in
+  let f2 = Fact.make "pair" [ Value.String "a"; Value.String "b|string:c" ] in
+  Alcotest.(check bool) "distinct ids" true (Fact.fact_id f1 <> Fact.fact_id f2)
+
+let test_decimal_int64_boundary () =
+  let text = "-922337203685477580.8" in
+  match (Decimal.of_string text, Decimal.of_string "-922337203685477580.7") with
+  | Ok d, Ok above ->
+      Alcotest.(check string) "to_string" text (Decimal.to_string d);
+      Alcotest.(check bool) "ordering" true (Decimal.compare d above < 0);
+      let f = Fact.make "delta" [ Value.Decimal d ] in
+      (match Fact.decode (Fact.encode f) with
+      | Ok { arguments = [ Value.Decimal d' ]; _ } -> Alcotest.(check bool) "fact roundtrip" true (Decimal.equal d d')
+      | Ok _ -> Alcotest.fail "unexpected decoded fact"
+      | Error e -> Alcotest.fail e)
+  | _ -> Alcotest.fail "expected valid decimals"
+
 let test_fact_encode_decode_roundtrip () =
   let f =
     Fact.make "captured_at"
@@ -309,6 +327,8 @@ let () =
             test_instant_offsets_canonicalize_identically;
           Alcotest.test_case "fact id deterministic" `Quick test_fact_id_deterministic;
           Alcotest.test_case "fact id type distinct" `Quick test_fact_id_type_distinct;
+          Alcotest.test_case "fact id delimiter distinct" `Quick test_fact_id_delimiter_distinct;
+          Alcotest.test_case "decimal int64 boundary" `Quick test_decimal_int64_boundary;
           Alcotest.test_case "fact encode/decode roundtrip" `Quick test_fact_encode_decode_roundtrip;
         ] );
       ( "Query language",
