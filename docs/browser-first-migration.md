@@ -2,8 +2,8 @@
 
 Audit and plan for consolidating the BeingDB repositories around browser
 deployment. **Status: Stages 1 (audit), 2 (server removal and browser API) and 3
-(dataset contract) are done; Stage 4 (one chatbot) is built but not yet
-published.** The audit sections describe the repositories as they were on
+(dataset contract) and 4 (one chatbot) are done; Stage 5 (evaluation) is built but not
+yet released.** The audit sections describe the repositories as they were on
 the audit date. Update this document at the end of each stage.
 
 Audited on 2026-12-29:
@@ -506,7 +506,8 @@ tests, pass through the same steps with no engine change.
 
 ### Stage 4: one chatbot
 
-**Built 2026-12-29; not yet published.** beingdb-webllm is now beingdb-chatbot, and
+**Done 2026-12-29**, published as beingdb-chatbot v0.1.0, with REWIND's site built by
+its shared workflow. beingdb-webllm is now beingdb-chatbot, and
 builds a chatbot from any repository with `dataset.json`, `chatbot.json` and
 `predicates/`. No REWIND text remains in its application code, and a test checks this.
 Its tests, including the replays of recorded runs, pass through the new BeingDB module.
@@ -522,15 +523,11 @@ is needed.
   from its commit and compares.
 - **`proven-only` is now the default repair policy everywhere**, as in the chatbot.
 - **The prompt's rules take their names from `chatbot.json`**, in an optional `terms`
-  section added here. With REWIND's own terms the rules are identical to run 14's,
-  which a test checks. With general terms, REWIND scored 35/66.
-- **The 42/66 reference no longer applies.** It was measured on data compiled before
-  BeingDB 0.5.3, which changed the order of facts, and so which example fact the
-  model is shown for each predicate. The facts and questions are the same. Stage 5's
-  baseline must use the current data, and should check how much the choice of example
-  facts matters.
-
-Still to confirm: the shared workflow, which can only run on GitHub.
+  section added here. With REWIND's own terms the rules are identical to run 14's.
+  With general terms, REWIND scored 35/66, against 37 with its own.
+- **The 42/66 reference no longer applied**, because BeingDB 0.5.3 had reordered the
+  facts, and so the example facts the model was shown. Stage 5 measured this and
+  set a new baseline.
 
 The plan was:
 
@@ -547,6 +544,22 @@ build from the same source; no REWIND text remains in `src/`; a clean checkout
 builds without neighbouring repositories.
 
 ### Stage 5: evaluation
+
+**Built 2026-12-29; not yet released.** The 66 current questions sit next to the
+pinned dataset and are the default for `check-eval` and the benchmark. The older sets
+are only in the Git history. Runs record the dataset and runtime from their manifests.
+
+- **The new baseline is 41/66** (Llama 3.2 3B, Mac mini M6), with a prompt about a fifth
+  shorter than before. It was measured on a scratch copy of v0.1.0 whose prompt is
+  identical to the one now in the code, which a test checks.
+- **The drop from 42 to 37 came from example facts.** The model was shown the first
+  fact of each predicate, and BeingDB 0.5.3 had reordered them. Going back to December's
+  order restored 42, and other examples gave 36. Predicates with a description are now
+  shown without an example, so the order of facts no longer affects the prompt.
+- **Repeatability:** the same prompt gave the same first replies as December on 66 of 66
+  questions, and the same score.
+
+The plan was:
 
 1. Make v4 the only question set and the default, in a folder for its dataset.
    Remove the older question files.
