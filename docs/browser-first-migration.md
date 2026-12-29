@@ -1,8 +1,8 @@
 # Browser-first migration
 
 Audit and plan for consolidating the BeingDB repositories around browser
-deployment. **Status: Stages 1 (audit), 2a (server removal) and 2b (browser API) are
-done; Stage 3 is next.** The audit sections describe the repositories as they were on
+deployment. **Status: Stages 1 (audit), 2 (server removal and browser API) and 3
+(dataset contract) are done; Stage 4 is next.** The audit sections describe the repositories as they were on
 the audit date. Update this document at the end of each stage.
 
 Audited on 2026-12-29:
@@ -303,7 +303,7 @@ only example in this migration; Domesday is future work.
 
 ```
 predicates/       the facts, one file per predicate
-dataset.json      id, title, version, licence, attribution
+dataset.json      id, title, version, licence, attribution, repository
 chatbot.json      optional: chatbot title, topic, suggestions, worked examples
 ```
 
@@ -315,17 +315,17 @@ and writes the export with a manifest that extends today's metadata file:
   "manifestVersion": 1,
   "id": "rewind-interviews",
   "version": "1.0.0",
-  "title": "REWIND interviews",
+  "title": "REWIND artists' interviews",
   "license": "MIT",
   "attribution": "Facts from interviews in the REWIND archive, https://rewind.ac.uk/",
   "export": {
-    "file": "rewind.browser.json",
+    "file": "rewind-interviews.browser.json",
     "sha256": "...", "bytes": 630210,
     "format": "beingdb-logical-pack-view", "formatVersion": 0
   },
   "schema": { "environmentFingerprint": "sha256:...", "languageVersion": "beingdb-dsl/1", "predicates": 114, "facts": 1778 },
-  "source": { "repository": "...", "commit": "..." },
-  "beingdb": { "version": "0.5.8", "commit": "..." }
+  "source": { "repository": "...", "commit": "...", "dirty": false },
+  "beingdb": { "version": "0.6.0" }
 }
 ```
 
@@ -469,6 +469,31 @@ and a Node script can each load REWIND and query it from the release archive
 alone; calls before `load` fail clearly.
 
 ### Stage 3: dataset contract (beingdb-rewind-interviews)
+
+**Done 2026-12-29.** `scripts/dataset.mjs` in beingdb-rewind-interviews builds any
+repository that has `dataset.json` and `predicates/`, and checks the result. It
+contains nothing specific to REWIND, and moves to beingdb-chatbot in Stage 4. It gets
+the runtime from the beingdb-wasm v0.6.0 release archive. REWIND's export is
+byte-identical to the copy in beingdb-wasm, and building twice gives the same files.
+The tests build and query three invented facts, and check that damaged or
+incompatible datasets are refused.
+
+Differences from the plan:
+
+- `dataset.json` also has `repository`, so that the manifest does not depend on how
+  the repository was cloned.
+- Building requires exactly the BeingDB version the runtime contains, because the
+  checksum can depend on it. When checking, a different version is only a warning.
+- The manifest records `source.dirty` when the facts had uncommitted changes.
+- The build refuses facts BeingDB cannot read. `beingdb compile` skips them and
+  succeeds.
+
+Found in BeingDB, not fixed: `beingdb compile` files every fact under its file's
+name, so `other(x, y).` in `bad.pl` becomes `bad(x, y)` without a warning.
+
+REWIND's published site is still built by `build-site`. Stage 4 replaces it.
+
+The plan was:
 
 1. Document the repository layout and manifest, and add `dataset.json` to REWIND.
 2. Write the build: compile `predicates/`, export, write the manifest.
