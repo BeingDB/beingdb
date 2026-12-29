@@ -1294,7 +1294,7 @@ Run them all from the REPL:
 ### 9.2 In the browser
 
 The same archive can be queried in a web page, with the same engine. Try it on
-the [REWIND site](https://beingdb.github.io/beingdb-rewind-interviews/), or
+the [REWIND site](https://beingdb.github.io/beingdb-rewind-interviews/explorer/), or
 export your own copy as one file:
 
 ```bash

@@ -2,7 +2,8 @@
 
 Audit and plan for consolidating the BeingDB repositories around browser
 deployment. **Status: Stages 1 (audit), 2 (server removal and browser API) and 3
-(dataset contract) are done; Stage 4 is next.** The audit sections describe the repositories as they were on
+(dataset contract) are done; Stage 4 (one chatbot) is built but not yet
+published.** The audit sections describe the repositories as they were on
 the audit date. Update this document at the end of each stage.
 
 Audited on 2026-12-29:
@@ -504,6 +505,34 @@ format is refused with a clear message; a few invented facts, used only in the
 tests, pass through the same steps with no engine change.
 
 ### Stage 4: one chatbot
+
+**Built 2026-12-29; not yet published.** beingdb-webllm is now beingdb-chatbot, and
+builds a chatbot from any repository with `dataset.json`, `chatbot.json` and
+`predicates/`. No REWIND text remains in its application code, and a test checks this.
+Its tests, including the replays of recorded runs, pass through the new BeingDB module.
+The runtime comes from the beingdb-wasm v0.6.0 archive, and no neighbouring repository
+is needed.
+
+- **REWIND** now holds only its facts, tools and settings. Its generated site, and
+  the dataset builder added in Stage 3, are gone from it. The chatbot is published at
+  its Pages address, and the explorer at `explorer/`.
+- **Publishing** is a shared workflow, `publish.yml`, pinned by version. beingdb-chatbot
+  no longer publishes a site of its own.
+- **The tests and benchmark** use a pinned copy of the REWIND dataset, which CI rebuilds
+  from its commit and compares.
+- **`proven-only` is now the default repair policy everywhere**, as in the chatbot.
+- **The prompt's rules take their names from `chatbot.json`**, in an optional `terms`
+  section added here. With REWIND's own terms the rules are identical to run 14's,
+  which a test checks. With general terms, REWIND scored 35/66.
+- **The 42/66 reference no longer applies.** It was measured on data compiled before
+  BeingDB 0.5.3, which changed the order of facts, and so which example fact the
+  model is shown for each predicate. The facts and questions are the same. Stage 5's
+  baseline must use the current data, and should check how much the choice of example
+  facts matters.
+
+Still to confirm: the shared workflow, which can only run on GitHub.
+
+The plan was:
 
 1. Rename beingdb-webllm to beingdb-chatbot (done by the owner on GitHub), and
    update links to the old name and site.

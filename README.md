@@ -17,7 +17,7 @@ BeingDB compiles those facts into an optimized, read-only store that you can que
 
 ## Why BeingDB?
 
-The BeingDB query runtime compiles to WebAssembly, so a compiled fact store can be published as a static website and queried entirely client-side: no server, no account, and queries never leave the page. The same parser, validator, planner and evaluator run in the REPL and, unchanged, in the browser. **[Try it now](https://beingdb.github.io/beingdb-rewind-interviews/)** on the [REWIND](https://rewind.ac.uk/) artists' interviews, learn the query language in the [interactive tutorial](https://beingdb.github.io/beingdb-wasm/tutorial/), or see [Run in the browser](#run-in-the-browser) to publish your own facts.
+The BeingDB query runtime compiles to WebAssembly, so a compiled fact store can be published as a static website and queried entirely client-side: no server, no account, and queries never leave the page. The same parser, validator, planner and evaluator run in the REPL and, unchanged, in the browser. **[Try it now](https://beingdb.github.io/beingdb-rewind-interviews/explorer/)** on the [REWIND](https://rewind.ac.uk/) artists' interviews, learn the query language in the [interactive tutorial](https://beingdb.github.io/beingdb-wasm/tutorial/), or see [Run in the browser](#run-in-the-browser) to publish your own facts.
 
 RAG systems are good at retrieving relevant text, but some questions are better answered from explicit structured facts.
 
@@ -154,11 +154,11 @@ npm run bundle -- --data ../facts.browser.json --title "My facts" --out ../my-si
 
 and publish the `my-site/` folder. See [beingdb-wasm](https://github.com/beingdb/beingdb-wasm#publish-your-own-facts) for configuring the page and the JavaScript API.
 
-If your facts are in a GitHub repository, bundle into its `docs/` folder and let GitHub Pages serve it. The [REWIND interviews](https://github.com/beingdb/beingdb-rewind-interviews) repository does exactly that, with **[the live site](https://beingdb.github.io/beingdb-rewind-interviews/)**.
+If your facts are in a GitHub repository, [beingdb-chatbot](https://github.com/beingdb/beingdb-chatbot#make-your-own-chatbot) can publish them on GitHub Pages at every push, as a chatbot and a query page, with nothing to install. The [REWIND interviews](https://github.com/beingdb/beingdb-rewind-interviews) repository does exactly that.
 
 ## Example
 
-The [REWIND interviews](https://github.com/beingdb/beingdb-rewind-interviews) repository is a complete example: 1,778 facts in `predicates/`, published as [a site you can query](https://beingdb.github.io/beingdb-rewind-interviews/). The [BeingDB tutorial](https://beingdb.github.io/beingdb-wasm/tutorial/) is built on it.
+The [REWIND interviews](https://github.com/beingdb/beingdb-rewind-interviews) repository is a complete example: 1,778 facts in `predicates/`, published as [a chatbot](https://beingdb.github.io/beingdb-rewind-interviews/) and [a site you can query](https://beingdb.github.io/beingdb-rewind-interviews/explorer/). The [BeingDB tutorial](https://beingdb.github.io/beingdb-wasm/tutorial/) is built on it.
 
 ## Documentation
 
