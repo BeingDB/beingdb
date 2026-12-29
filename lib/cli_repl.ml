@@ -3,10 +3,9 @@
     the standalone [beingdb-repl] binary and the [beingdb repl]
     subcommand.
 
-    Unlike the read-only HTTP server, [:load]-ing a facts file writes
-    directly into the open Pack store -- a deliberate, local-only
-    convenience for experimentation, distinct from the Git-first compile
-    workflow. *)
+    [:load]-ing a facts file writes directly into the open Pack store -- a
+    deliberate, local-only convenience for experimentation, distinct from
+    the Git-first compile workflow. *)
 
 open Cmdliner
 

@@ -2,7 +2,7 @@
     Irmin Pack store (written by the same writer [beingdb-compile] uses)
     and the in-memory runtime store must produce identical results,
     identical introspection, and identical environment fingerprints. A
-    closed pack is also reopened read-only (as [beingdb-serve] does) and
+    closed pack is also reopened read-only and
     queried again. *)
 
 open Lwt.Syntax

@@ -9,11 +9,6 @@
  (modes native))
 
 (test
- (name test_api)
- (libraries beingdb alcotest lwt lwt.unix dream)
- (modes native))
-
-(test
  (name test_db)
  (libraries beingdb alcotest lwt lwt.unix)
  (modes native))
@@ -48,7 +43,7 @@
  (libraries beingdb beingdb_runtime alcotest lwt lwt.unix yojson digestif unix)
  (modes native))
 
-; Portable runtime only (plus alcotest): no Irmin, Git, Dream or lwt.unix.
+; Portable runtime only (plus alcotest): no Irmin, Git or lwt.unix.
 (test
  (name test_runtime)
  (libraries beingdb_runtime alcotest lwt)
@@ -68,6 +63,10 @@
  (name test_export)
  (libraries beingdb alcotest lwt lwt.unix yojson unix)
  (modes native))
+
+(executable
+ (name native_responses)
+ (libraries beingdb lwt lwt.unix yojson))
 
 (test
  (name test_value_lookup)

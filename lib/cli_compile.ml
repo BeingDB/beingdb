@@ -273,7 +273,7 @@ let cmd =
     [
       `S Manpage.s_description;
       `P "Reads predicates from Irmin Git HEAD and compiles them into an Irmin Pack store for fast queries.";
-      `P "This is the second step in the workflow: clone → compile → serve";
+      `P "This is the second step in the workflow: clone → compile → query (repl) or publish (export)";
       `P "Example:";
       `Pre "  beingdb compile";
       `Pre "  beingdb compile --git ./git-store --pack ./pack-store";

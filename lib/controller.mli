@@ -1,11 +1,5 @@
 (** Controller: Business logic layer for query execution and validation *)
 
-(** List predicates with optional samples
-    @param samples Number of sample facts per predicate (None for no samples)
-    @return JSON representation of predicates *)
-val list_predicates : 
-  samples:int option -> Db.t -> (Yojson.Safe.t, string) result Lwt.t
-
 (** List predicates with full schema detail and the query-environment
     fingerprint, serialised by {!Query_environment.to_json}: argument
     type signatures, fact counts, bounded typed examples, and any
@@ -14,14 +8,6 @@ val list_predicates :
     filters to an exact set of names. *)
 val list_predicates_detailed :
   ?q:string -> ?names:string list -> Db.t -> (Yojson.Safe.t, string) result Lwt.t
-
-(** Query single predicate with validation and limiting
-    @param max_results Maximum number of results to return
-    @param store Pack store
-    @param predicate Predicate name
-    @return JSON representation of facts or error *)
-val query_predicate : 
-  max_results:int -> Db.t -> string -> (Yojson.Safe.t, string) result Lwt.t
 
 (** {2 Queries (the find/where language)} *)
 
@@ -47,7 +33,7 @@ type query_outcome =
   | Invalid of Yojson.Safe.t
   | Failure of { code : string; message : string }
 
-(** Unified entry point for [POST /query] and the REPL's query commands.
+(** Unified entry point for the REPL's query commands.
     Queries use the find/where language: [language] may be omitted or
     ["dsl"]; ["core"] fails with [unsupported_language], anything else
     with [unknown_language]. [action] is ["execute"] (default),
@@ -70,13 +56,15 @@ val run_query :
     ({!Value_lookup}), plus [environmentFingerprint] and
     [languageVersion]. The name index is built from the facts on first
     use and cached for the store until its predicates or their fact counts
-    change. [Failure] with [text_too_long] for oversized text. *)
+    change. [Failure] with [text_too_long] for oversized text, or
+    [invalid_parameter] unless [max_candidates] (default 10) is 1 to 50. *)
 val resolve : ?max_candidates:int -> Db.t -> string -> query_outcome Lwt.t
 
 (** [about store literal]: every fact the value written as [literal]
     (query syntax, e.g. [judith_goddard]) occurs in, grouped by predicate
     and position, at most [limit] facts per group ({!Value_lookup}).
-    [Failure] with [invalid_value] if [literal] is not a single literal. *)
+    [Failure] with [invalid_value] if [literal] is not a single literal, or
+    [invalid_parameter] unless [limit] (default 20) is 1 to 100. *)
 val about : ?limit:int -> Db.t -> string -> query_outcome Lwt.t
 
 (** Drop the cached name index, e.g. after facts were loaded into the

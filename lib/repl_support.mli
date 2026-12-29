@@ -1,10 +1,9 @@
 (** Repl_support: reusable, testable logic for the interactive REPL
     (`beingdb repl`), kept out of bin/main.ml so it can be unit tested
     without a terminal. The REPL itself remains a thin CLI loop; this
-    module only touches the store for the one operation the HTTP API
-    intentionally does not expose: loading a fact file directly into an
-    already-compiled Pack store. Ordinary queries are executed through
-    {!Controller.run_query}, exactly as the HTTP API does. *)
+    module only touches the store for loading a fact file directly into
+    an already-compiled Pack store. Ordinary queries are executed through
+    {!Controller.run_query}. *)
 
 (** Whether a `:load` target should be treated as a predicate source file
     (facts, written into the store) or a batch of queries (executed and

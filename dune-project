@@ -20,7 +20,7 @@
   (irmin (>= 3.7.0))
   (irmin-git (>= 3.7.0))
   (irmin-pack (>= 3.7.0))
-  (dream (>= 1.0.0~alpha5))
+  (mirage-crypto-rng (>= 1.2.0))
   (lwt (>= 5.6.0))
   (logs (>= 0.7.0))
   (fmt (>= 0.9.0))

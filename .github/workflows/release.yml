@@ -7,7 +7,7 @@
 # their own GitHub Actions (such as beingdb-chatbot-template) download these
 # binaries instead of building OCaml.
 #
-# Binaries are built on Ubuntu 22.04 with gmp, libev, OpenSSL, zstd and zlib linked
+# Binaries are built on Ubuntu 22.04 with gmp, zstd and zlib linked
 # statically; only glibc is dynamic, so they run on glibc 2.35 or later (Ubuntu
 # 22.04+, Debian 12+). Alpine (musl) builds were tried: OCaml 5 there aborts with
 # "Failed to allocate signal stack" on some GitHub x86-64 runners.
@@ -45,7 +45,7 @@ jobs:
           fi
 
       - name: Install the system libraries
-        run: sudo apt-get install -y --no-install-recommends libgmp-dev libev-dev libssl-dev libzstd-dev zlib1g-dev libffi-dev pkg-config
+        run: sudo apt-get install -y --no-install-recommends libgmp-dev libzstd-dev zlib1g-dev libffi-dev pkg-config
 
       - uses: ocaml/setup-ocaml@v3
         with:
@@ -60,9 +60,8 @@ jobs:
           static="$RUNNER_TEMP/static-libs"
           mkdir -p "$static"
           libdir="/usr/lib/$(gcc -print-multiarch)"
-          for lib in gmp ev ssl crypto zstd z; do ln -sf "$libdir/lib$lib.a" "$static/"; done
-          # libcrypto.a needs zlib after it on the link line.
-          OCAMLPARAM="_,ccopt=-L$static,cclib=-lz" opam exec -- dune build --release bin/main.exe
+          for lib in gmp zstd z; do ln -sf "$libdir/lib$lib.a" "$static/"; done
+          OCAMLPARAM="_,ccopt=-L$static" opam exec -- dune build --release bin/main.exe
           ldd _build/default/bin/main.exe
           if ldd _build/default/bin/main.exe | grep -E 'lib(gmp|ev|ssl|crypto|zstd|z)\.so'; then
             echo "::error::a library above was linked dynamically"

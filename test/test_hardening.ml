@@ -2,8 +2,8 @@
     comparison semantics, connectivity-based (not blanket
     duplicate-predicate) validation, normalized error envelopes, SHA-256
     environment fingerprints, structured explain plans, stable
-    optional-binding JSON, and the shared REPL/server query-environment
-    lifecycle. *)
+    optional-binding JSON, the shared query-environment lifecycle and
+    query limits. *)
 
 open Lwt.Syntax
 open Beingdb
@@ -326,30 +326,29 @@ let test_order_by_nulls_last_ascending_and_descending () =
       Alcotest.(check bool) "descending: null last" true (last_is_null desc);
       Lwt.return_unit)
 
-(* --- 7. shared query-environment lifecycle (REPL vs server) --- *)
+(* --- 7. shared query-environment lifecycle --- *)
 
-let test_repl_and_server_share_environment () =
+let test_independent_openers_share_environment () =
   with_pack "shared_env" (fun store ->
-      (* Simulate two independent openers of the same compiled store. *)
-      let* repl_side_env = Query_environment.load_or_build store in
-      let* server_side_env = Query_environment.load_or_build store in
-      Alcotest.(check string) "same fingerprint" repl_side_env.Query_environment.fingerprint server_side_env.Query_environment.fingerprint;
-      Alcotest.(check int) "same predicate count" (List.length repl_side_env.Query_environment.predicates)
-        (List.length server_side_env.Query_environment.predicates);
+      let* first_env = Query_environment.load_or_build store in
+      let* second_env = Query_environment.load_or_build store in
+      Alcotest.(check string) "same fingerprint" first_env.Query_environment.fingerprint second_env.Query_environment.fingerprint;
+      Alcotest.(check int) "same predicate count" (List.length first_env.Query_environment.predicates)
+        (List.length second_env.Query_environment.predicates);
       let text = "find X\nwhere\n  person(X)\n" in
       (match Dsl_parser.parse text with
       | Error e -> Alcotest.failf "parse error: %s" e
       | Ok surface ->
-          let repl_result = Dsl_lower.lower repl_side_env surface in
-          let server_result = Dsl_lower.lower server_side_env surface in
-          (match (repl_result.Dsl_lower.core_query, server_result.Dsl_lower.core_query) with
-          | Some repl_cq, Some server_cq ->
-              Alcotest.(check string) "same normalized query" (Query_ast.query_to_string repl_cq.Core_query.query)
-                (Query_ast.query_to_string server_cq.Core_query.query)
+          let first = Dsl_lower.lower first_env surface in
+          let second = Dsl_lower.lower second_env surface in
+          (match (first.Dsl_lower.core_query, second.Dsl_lower.core_query) with
+          | Some first_cq, Some second_cq ->
+              Alcotest.(check string) "same normalized query" (Query_ast.query_to_string first_cq.Core_query.query)
+                (Query_ast.query_to_string second_cq.Core_query.query)
           | _ -> Alcotest.fail "expected both to lower successfully"));
       Lwt.return_unit)
 
-(* --- 8. server config / resource-exhaustion guards --- *)
+(* --- 8. query limits --- *)
 
 let contains_substring haystack needle =
   let hl = String.length haystack and nl = String.length needle in
@@ -441,64 +440,6 @@ let test_scan_limit () =
           expect_success outcome (fun json -> Alcotest.(check int) "within the limit" 0 Yojson.Safe.Util.(json |> member "total" |> to_int));
           Lwt.return_unit))
 
-let test_server_config_scan_limit () =
-  Alcotest.(check int) "default" 1_000_000 Server_config.default.Server_config.max_scanned_facts;
-  (match Server_config.of_json (`Assoc [ ("max_scanned_facts", `Int 500) ]) with
-  | Ok cfg -> Alcotest.(check int) "parsed" 500 cfg.Server_config.max_scanned_facts
-  | Error e -> Alcotest.fail e);
-  match Server_config.of_json (`Assoc [ ("max_scanned_facts", `Int 0) ]) with
-  | Error _ -> ()
-  | Ok _ -> Alcotest.fail "expected an error for a non-positive max_scanned_facts"
-
-let test_server_config_diagnostic_budget () =
-  Alcotest.(check int) "default" 50_000 Server_config.default.Server_config.max_diagnostic_facts;
-  (match Server_config.of_json (`Assoc [ ("max_diagnostic_facts", `Int 10) ]) with
-  | Ok cfg ->
-      let saved = !Query_validation.Config.max_diagnostic_facts in
-      Server_config.apply cfg;
-      Alcotest.(check int) "applied" 10 !Query_validation.Config.max_diagnostic_facts;
-      Query_validation.Config.max_diagnostic_facts := saved
-  | Error e -> Alcotest.fail e);
-  match Server_config.of_json (`Assoc [ ("max_diagnostic_facts", `Int 0) ]) with
-  | Error _ -> ()
-  | Ok _ -> Alcotest.fail "expected an error for a non-positive max_diagnostic_facts"
-
-let test_server_config_default_matches_previous_hardcoded_values () =
-  Alcotest.(check int) "max_results" 1000 Server_config.default.Server_config.max_results;
-  Alcotest.(check (float 0.001)) "query_timeout" 5.0 Server_config.default.Server_config.query_timeout;
-  Alcotest.(check int) "max_intermediate_results" 10_000 Server_config.default.Server_config.max_intermediate_results;
-  Alcotest.(check int) "max_query_length" 20_000 Server_config.default.Server_config.max_query_length;
-  Alcotest.(check int) "max_concurrent_queries" 20 Server_config.default.Server_config.max_concurrent_queries
-
-let test_server_config_partial_json_overlays_default () =
-  match Server_config.of_json (`Assoc [ ("max_results", `Int 50); ("query_timeout", `Int 2) ]) with
-  | Error e -> Alcotest.failf "unexpected error: %s" e
-  | Ok cfg ->
-      Alcotest.(check int) "max_results overridden" 50 cfg.Server_config.max_results;
-      Alcotest.(check (float 0.001)) "query_timeout overridden (int coerced to float)" 2.0 cfg.Server_config.query_timeout;
-      Alcotest.(check int) "max_intermediate_results falls back to default" Server_config.default.Server_config.max_intermediate_results
-        cfg.Server_config.max_intermediate_results
-
-let test_server_config_rejects_wrong_type () =
-  match Server_config.of_json (`Assoc [ ("max_results", `String "lots") ]) with
-  | Error _ -> ()
-  | Ok _ -> Alcotest.fail "expected an error for a non-integer max_results"
-
-let test_server_config_rejects_non_positive () =
-  match Server_config.of_json (`Assoc [ ("max_concurrent_queries", `Int 0) ]) with
-  | Error _ -> ()
-  | Ok _ -> Alcotest.fail "expected an error for a non-positive max_concurrent_queries"
-
-let test_server_config_rejects_non_object () =
-  match Server_config.of_json (`List []) with
-  | Error _ -> ()
-  | Ok _ -> Alcotest.fail "expected an error for a non-object JSON value"
-
-let test_server_config_load_missing_file () =
-  match Server_config.load_file "/nonexistent/path/to/beingdb-config.json" with
-  | Error _ -> ()
-  | Ok _ -> Alcotest.fail "expected an error for a missing config file"
-
 let test_check_query_length_rejects_oversized_query () =
   let saved = !Query_validation.Config.max_query_length in
   Query_validation.Config.max_query_length := 5;
@@ -576,21 +517,13 @@ let () =
           Alcotest.test_case "distinct with null" `Quick test_distinct_with_null;
           Alcotest.test_case "order by nulls last (asc and desc)" `Quick test_order_by_nulls_last_ascending_and_descending;
         ] );
-      ("Shared query-environment lifecycle", [ Alcotest.test_case "REPL and server share environment" `Quick test_repl_and_server_share_environment ]);
-      ( "Server config / resource-exhaustion guards",
+      ("Shared query-environment lifecycle", [ Alcotest.test_case "independent openers share environment" `Quick test_independent_openers_share_environment ]);
+      ( "Query limits",
         [
-          Alcotest.test_case "default matches previous hardcoded values" `Quick test_server_config_default_matches_previous_hardcoded_values;
-          Alcotest.test_case "partial JSON overlays default" `Quick test_server_config_partial_json_overlays_default;
-          Alcotest.test_case "rejects wrong type" `Quick test_server_config_rejects_wrong_type;
-          Alcotest.test_case "rejects non-positive value" `Quick test_server_config_rejects_non_positive;
-          Alcotest.test_case "rejects non-object JSON" `Quick test_server_config_rejects_non_object;
-          Alcotest.test_case "diagnostics budget" `Quick test_server_config_diagnostic_budget;
-          Alcotest.test_case "scan limit config" `Quick test_server_config_scan_limit;
           Alcotest.test_case "scan limit" `Quick test_scan_limit;
           Alcotest.test_case "result too large is an error" `Quick test_result_too_large_is_an_error;
           Alcotest.test_case "streaming cap is an error" `Quick test_streaming_cap_is_an_error;
           Alcotest.test_case "diagnose respects the query timeout" `Quick test_diagnose_respects_query_timeout;
-          Alcotest.test_case "load_file: missing file" `Quick test_server_config_load_missing_file;
           Alcotest.test_case "check_query_length: rejects oversized query" `Quick test_check_query_length_rejects_oversized_query;
           Alcotest.test_case "check_query_length: accepts within limit" `Quick test_check_query_length_accepts_within_limit;
           Alcotest.test_case "run_query rejects oversized query string" `Quick test_run_query_rejects_oversized_query_string;

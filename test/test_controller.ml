@@ -34,6 +34,7 @@ let create_test_pack name =
               ];
           ] );
         ("homepage", [ Fact.make "homepage" [ Value.Atom "org_1"; Value.Uri "https://example.org/" ] ]);
+        ("title", [ Fact.make "title" [ Value.Atom "she"; Value.String "Smith, Jones and Brown" ] ]);
       ]
     in
     let* () =
@@ -48,124 +49,6 @@ let cleanup test_dir =
   let cmd = Printf.sprintf "rm -rf %s" (Filename.quote test_dir) in
   let _ = Unix.system cmd in
   ()
-
-(** Test: list_predicates without samples *)
-let test_list_predicates () =
-  let (store, test_dir) = create_test_pack "list_preds" in
-  
-  Lwt_main.run (
-    let open Lwt.Syntax in
-    let* result = Beingdb.Controller.list_predicates ~samples:None store in
-    
-    match result with
-    | Ok json ->
-        let predicates = Yojson.Safe.Util.member "predicates" json in
-        let pred_list = Yojson.Safe.Util.to_list predicates in
-        Alcotest.(check bool) "has predicates" true (List.length pred_list >= 3);
-        
-        (* Check no samples field *)
-        List.iter (fun pred ->
-          let members = Yojson.Safe.Util.keys pred in
-          Alcotest.(check bool) "no samples" false (List.mem "samples" members)
-        ) pred_list;
-        
-        cleanup test_dir;
-        Lwt.return ()
-    | Error _ ->
-        cleanup test_dir;
-        Alcotest.fail "Controller returned error"
-  )
-
-(** Test: list_predicates with samples *)
-let test_list_predicates_with_samples () =
-  let (store, test_dir) = create_test_pack "list_samples" in
-  
-  Lwt_main.run (
-    let open Lwt.Syntax in
-    let* result = Beingdb.Controller.list_predicates ~samples:(Some 5) store in
-    
-    match result with
-    | Ok json ->
-        let predicates = Yojson.Safe.Util.member "predicates" json in
-        let pred_list = Yojson.Safe.Util.to_list predicates in
-        
-        (* At least one should have samples *)
-        let has_samples = List.exists (fun pred ->
-          let members = Yojson.Safe.Util.keys pred in
-          List.mem "samples" members
-        ) pred_list in
-        
-        Alcotest.(check bool) "has samples" true has_samples;
-        
-        cleanup test_dir;
-        Lwt.return ()
-    | Error _ ->
-        cleanup test_dir;
-        Alcotest.fail "Controller returned error"
-  )
-
-(** Test: query_predicate returns JSON results *)
-let test_query_predicate () =
-  let (store, test_dir) = create_test_pack "query_pred" in
-  
-  Lwt_main.run (
-    let open Lwt.Syntax in
-    let* result = Beingdb.Controller.query_predicate ~max_results:100 store "created" in
-    
-    match result with
-    | Ok json ->
-        let results = Yojson.Safe.Util.member "facts" json in
-        let results_list = Yojson.Safe.Util.to_list results in
-        Alcotest.(check bool) "has results" true (List.length results_list > 0);
-        Alcotest.(check int) "has 2 results" 2 (List.length results_list);
-        
-        cleanup test_dir;
-        Lwt.return ()
-    | Error err ->
-        cleanup test_dir;
-        Alcotest.fail ("Query failed: " ^ err)
-  )
-
-(** Test: query_predicate respects max_results *)
-let test_query_predicate_max_results () =
-  let (store, test_dir) = create_test_pack "max_results" in
-  
-  Lwt_main.run (
-    let open Lwt.Syntax in
-    let* result = Beingdb.Controller.query_predicate ~max_results:1 store "artist" in
-    
-    match result with
-    | Ok json ->
-        let results = Yojson.Safe.Util.member "facts" json in
-        let results_list = Yojson.Safe.Util.to_list results in
-        Alcotest.(check bool) "respects max_results" true (List.length results_list <= 1);
-        
-        cleanup test_dir;
-        Lwt.return ()
-    | Error _ ->
-        cleanup test_dir;
-        Alcotest.fail "Query failed"
-  )
-
-(** Test: query_predicate returns empty for non-existent predicate *)
-let test_query_nonexistent_predicate () =
-  let (store, test_dir) = create_test_pack "nonexistent" in
-  
-  Lwt_main.run (
-    let open Lwt.Syntax in
-    let* result = Beingdb.Controller.query_predicate ~max_results:100 store "nonexistent" in
-    
-    match result with
-    | Ok json ->
-        let facts = Yojson.Safe.Util.member "facts" json in
-        let facts_list = Yojson.Safe.Util.to_list facts in
-        Alcotest.(check int) "empty results" 0 (List.length facts_list);
-        cleanup test_dir;
-        Lwt.return ()
-    | Error err ->
-        cleanup test_dir;
-        Alcotest.fail ("Query failed: " ^ err)
-  )
 
 (* --- find/where queries through run_query --- *)
 
@@ -250,6 +133,99 @@ let test_execute_query_json_structure () =
         keys;
       Alcotest.(check int) "count = total" (json |> member "count" |> to_int) (json |> member "total" |> to_int);
       Alcotest.(check string) "language" "dsl" (json |> member "language" |> to_string);
+      Lwt.return ())
+
+(* --- typed JSON serialization --- *)
+
+let test_execute_query_layout () =
+  with_pack "layout" (fun store ->
+      let open Lwt.Syntax in
+      let open Yojson.Safe.Util in
+      let* plain = query store "find Artist, Work, Event\nwhere\n  created(Artist, Work)\n  shown_in(Work, Event)" in
+      let* spaced = query store "find Artist, Work, Event\nwhere\n\n      created( Artist ,Work )\n% a comment\n  shown_in(Work,   Event)\n\n" in
+      Alcotest.(check int) "has a row" 1 (plain |> member "count" |> to_int);
+      Alcotest.(check bool) "same rows" true (member "results" plain = member "results" spaced);
+      Lwt.return ())
+
+let test_execute_query_string_with_comma () =
+  with_pack "string_comma" (fun store ->
+      let open Lwt.Syntax in
+      let open Yojson.Safe.Util in
+      let* json = query store "find Work\nwhere\n  title(Work, \"Smith, Jones and Brown\")" in
+      Alcotest.(check int) "one match" 1 (json |> member "count" |> to_int);
+      Lwt.return ())
+
+let test_execute_query_malformed () =
+  with_pack "malformed" (fun store ->
+      let open Lwt.Syntax in
+      let open Yojson.Safe.Util in
+      Lwt_list.iter_s
+        (fun (name, text) ->
+          let* json = query store text in
+          Alcotest.(check bool) name false (json |> member "valid" |> to_bool);
+          Lwt.return ())
+        [
+          ("stray separator", "find Artist\nwhere\n  created(Artist, Work),\n  ,\n  shown_in(Work, Exhibition)");
+          ("unmatched parenthesis", "find Artist\nwhere\n  created(Artist, Work");
+          ("negative offset", "find A\nwhere\n  created(A, W)\noffset -5");
+          ("disconnected patterns", "find A1, A2\nwhere\n  artist(A1)\n  artist(A2)");
+          ("core language text", "created(Artist, Work)");
+        ])
+
+(* --- schema and value lookup --- *)
+
+let test_predicates_detailed () =
+  with_pack "predicates_detailed" (fun store ->
+      let open Lwt.Syntax in
+      let open Yojson.Safe.Util in
+      let* result = Controller.list_predicates_detailed store in
+      let json = Result.get_ok result in
+      Alcotest.(check bool) "sha256 fingerprint" true
+        (String.starts_with ~prefix:"sha256:" (json |> member "environmentFingerprint" |> to_string));
+      let created = json |> member "predicates" |> to_list |> List.find (fun p -> p |> member "name" |> to_string = "created") in
+      Alcotest.(check int) "argument positions" 2 (created |> member "arguments" |> to_list |> List.length);
+      Lwt.return ())
+
+let check_failure name expected = function
+  | Controller.Failure { code; _ } -> Alcotest.(check string) name expected code
+  | Controller.Success json | Controller.Invalid json -> Alcotest.failf "%s: expected %s, got %s" name expected (Yojson.Safe.to_string json)
+
+let expect_success = function
+  | Controller.Success json -> json
+  | Controller.Invalid json -> Alcotest.failf "unexpected Invalid: %s" (Yojson.Safe.to_string json)
+  | Controller.Failure { code; message } -> Alcotest.failf "unexpected Failure [%s]: %s" code message
+
+let test_resolve () =
+  with_pack "resolve" (fun store ->
+      let open Lwt.Syntax in
+      let open Yojson.Safe.Util in
+      let* outcome = Controller.resolve store "What did Tina Keane create?" in
+      let mention = expect_success outcome |> member "mentions" |> index 0 in
+      Alcotest.(check string) "mention" "Tina Keane" (mention |> member "text" |> to_string);
+      Alcotest.(check string) "literal" "tina_keane" (mention |> member "candidates" |> index 0 |> member "literal" |> to_string);
+      let* outcome = Controller.resolve ~max_candidates:0 store "x" in
+      check_failure "too few candidates" "invalid_parameter" outcome;
+      let* outcome = Controller.resolve ~max_candidates:51 store "x" in
+      check_failure "too many candidates" "invalid_parameter" outcome;
+      let* outcome = Controller.resolve store (String.make (Value_lookup.max_text_length + 1) 'a') in
+      check_failure "too long" "text_too_long" outcome;
+      Lwt.return ())
+
+let test_about () =
+  with_pack "about" (fun store ->
+      let open Lwt.Syntax in
+      let open Yojson.Safe.Util in
+      let* outcome = Controller.about store "tina_keane" in
+      let json = expect_success outcome in
+      Alcotest.(check int) "facts" 2 (json |> member "facts" |> to_int);
+      Alcotest.(check (list string)) "groups" [ "artist"; "created" ]
+        (json |> member "predicates" |> to_list |> List.map (fun g -> g |> member "predicate" |> to_string) |> List.sort compare);
+      let* outcome = Controller.about store "\"Smith, Jones and Brown\"" in
+      Alcotest.(check int) "string value" 1 (expect_success outcome |> member "facts" |> to_int);
+      let* outcome = Controller.about store "two values" in
+      check_failure "not one literal" "invalid_value" outcome;
+      let* outcome = Controller.about ~limit:101 store "she" in
+      check_failure "limit too large" "invalid_parameter" outcome;
       Lwt.return ())
 
 (* --- typed JSON serialization --- *)
@@ -440,7 +416,7 @@ let test_run_query_unknown_language () =
      Lwt.return ())
 
 (* DSL execute reports whether more rows exist ([hasMore]) and whether the
-   server's max_results cap, rather than the query's own limit, cut them
+   max_results cap, rather than the query's own limit, cut them
    ([truncated], plus a results_truncated warning). *)
 let test_run_query_dsl_truncation () =
   let store, test_dir = create_test_pack "run_dsl_truncation" in
@@ -540,14 +516,10 @@ let test_run_query_dsl_diagnose () =
 
 let () =
   Alcotest.run "BeingDB Controller" [
-    "List Predicates", [
-      Alcotest.test_case "list_predicates without samples" `Quick test_list_predicates;
-      Alcotest.test_case "list_predicates with samples" `Quick test_list_predicates_with_samples;
-    ];
-    "Query Predicate", [
-      Alcotest.test_case "query_predicate" `Quick test_query_predicate;
-      Alcotest.test_case "query_predicate max_results" `Quick test_query_predicate_max_results;
-      Alcotest.test_case "query_predicate nonexistent" `Quick test_query_nonexistent_predicate;
+    "Schema and value lookup", [
+      Alcotest.test_case "list_predicates_detailed" `Quick test_predicates_detailed;
+      Alcotest.test_case "resolve" `Quick test_resolve;
+      Alcotest.test_case "about" `Quick test_about;
     ];
     "Execute Query", [
       Alcotest.test_case "execute_query simple" `Quick test_execute_query_simple;
@@ -555,10 +527,13 @@ let () =
       Alcotest.test_case "execute_query pagination" `Quick test_execute_query_pagination;
       Alcotest.test_case "execute_query max_results" `Quick test_execute_query_max_results;
       Alcotest.test_case "execute_query JSON structure" `Quick test_execute_query_json_structure;
+      Alcotest.test_case "layout does not change results" `Quick test_execute_query_layout;
+      Alcotest.test_case "string containing a comma" `Quick test_execute_query_string_with_comma;
     ];
     "Validation", [
       Alcotest.test_case "execute_query empty" `Quick test_execute_query_empty;
       Alcotest.test_case "execute_query invalid" `Quick test_execute_query_invalid;
+      Alcotest.test_case "malformed queries" `Quick test_execute_query_malformed;
     ];
     "Typed JSON", [
       Alcotest.test_case "decimal preserved exactly as string" `Quick test_typed_json_decimal;

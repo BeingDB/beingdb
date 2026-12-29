@@ -7,25 +7,25 @@ BeingDB is a lightweight database for structured facts maintained in Git.
 Facts are written as simple predicates:
 
 ```text
-created(tina_keane, shadow_of_a_journey).
-shown_in(shadow_of_a_journey, rewind_exhibition_1995).
-held_at(rewind_exhibition_1995, ica_london).
-year_created(shadow_of_a_journey, @1979).
+created_by(tape_tape, kevin_atherton).
+year_created(tape_tape, @1975).
+uses_medium(tape_tape, videotape).
+made_at(tape_tape, battersea_arts_centre).
 ```
 
-BeingDB compiles those facts into an optimized, read-only store that can be queried through an HTTP API, an interactive REPL, or directly in a web browser.
+BeingDB compiles those facts into an optimized, read-only store that you can query in two ways: from an interactive REPL, or from JavaScript in a web browser.
 
 ## Why BeingDB?
 
-The BeingDB query runtime compiles to WebAssembly, so a compiled fact store can be published as a static website and queried entirely client-side: no server, no account, and queries never leave the page. The same parser, validator, planner and evaluator used by the native server run unchanged in the browser. **[Try it now](https://beingdb.github.io/beingdb-rewind-interviews/)** on the [REWIND](https://rewind.ac.uk/) artists' interviews, learn the query language in the [interactive tutorial](https://beingdb.github.io/beingdb-wasm/tutorial/), or see [Run in the browser](#run-in-the-browser) to publish your own facts.
+The BeingDB query runtime compiles to WebAssembly, so a compiled fact store can be published as a static website and queried entirely client-side: no server, no account, and queries never leave the page. The same parser, validator, planner and evaluator run in the REPL and, unchanged, in the browser. **[Try it now](https://beingdb.github.io/beingdb-rewind-interviews/)** on the [REWIND](https://rewind.ac.uk/) artists' interviews, learn the query language in the [interactive tutorial](https://beingdb.github.io/beingdb-wasm/tutorial/), or see [Run in the browser](#run-in-the-browser) to publish your own facts.
 
 RAG systems are good at retrieving relevant text, but some questions are better answered from explicit structured facts.
 
 BeingDB provides a factual layer that can sit alongside document retrieval:
 
 - **Git-versioned knowledge** — facts are plain text and can be reviewed, changed and versioned like source code.
-- **Fast read-only runtime** — compile a Git repository into an optimized store for serving.
-- **Server or browser** — serve facts over HTTP, or run the same query engine client-side via WebAssembly.
+- **Fast read-only runtime** — compile a Git repository into an optimized store.
+- **No server to run** — publish facts as static files and query them in the browser via WebAssembly.
 - **Simple query language** — pattern matching, joins, variables and typed comparisons.
 - **LLM-friendly** — language models can discover available predicates and construct queries against structured facts.
 - **Reliable factual retrieval** — BeingDB returns explicit facts rather than asking a language model to infer them from retrieved text.
@@ -44,7 +44,7 @@ A simple query:
 ```text
 find Artist, Work
 where
-  created(Artist, Work)
+  created_by(Work, Artist)
 ```
 
 returns artists and the works they created.
@@ -96,17 +96,15 @@ For example, a system might use:
 - BeingDB for entities, relationships, dates and other structured facts;
 - the LLM for reasoning and natural-language responses.
 
-The API exposes the available predicates so an LLM can discover the vocabulary before constructing queries. It can also resolve the names in a question to the exact values stored (`GET /resolve`, tolerating misspellings and using any `label`/`alias` facts), and list everything known about one value (`GET /about`), so a query uses real constants rather than guessed ones.
-
-For MCP-based integrations, see the [BeingDB MCP server](https://github.com/beingdb/beingdb-mcp).
+BeingDB exposes the available predicates so an LLM can discover the vocabulary before constructing queries. It can also resolve the names in a question to the exact values stored (tolerating misspellings and using any `label`/`alias` facts), and list everything known about one value, so a query uses real constants rather than guessed ones. See the [API reference](docs/api.md).
 
 ## Quick start
 
-Install BeingDB (see [Installation](docs/installation.md)), then clone some example facts:
+Install BeingDB (see [Installation](docs/installation.md)), then clone the [REWIND interviews](https://github.com/beingdb/beingdb-rewind-interviews), facts about video artists and their works:
 
 ```bash
 beingdb clone \
-  https://github.com/jptmoore/beingdb-sample-facts.git \
+  https://github.com/beingdb/beingdb-rewind-interviews.git \
   --git ./git_store
 ```
 
@@ -118,47 +116,7 @@ beingdb compile \
   --pack ./pack_store
 ```
 
-Start the HTTP server:
-
-```bash
-beingdb serve \
-  --pack ./pack_store
-```
-
-BeingDB is now ready to query.
-
-## HTTP API
-
-Query the database:
-
-```bash
-curl -X POST http://localhost:8080/query \
-  -H "Content-Type: application/json" \
-  -d '{"query":"find Artist, Work\nwhere\n  created(Artist, Work)"}'
-```
-
-A multi-predicate query can perform joins:
-
-```bash
-curl -X POST http://localhost:8080/query \
-  -H "Content-Type: application/json" \
-  -d '{"query":"find Artist, Work, Exhibition\nwhere\n  created(Artist, Work)\n  shown_in(Work, Exhibition)"}'
-```
-
-The API can also expose the predicates available in the compiled database, allowing applications and LLMs to discover the vocabulary they can query.
-
-Find the stored values a question mentions, and everything about one of them:
-
-```bash
-curl -G http://localhost:8080/resolve --data-urlencode 'text=What did Tina Keane create?'
-curl 'http://localhost:8080/about?value=tina_keane'
-```
-
-See the [API documentation](docs/api.md) for details.
-
-## REPL
-
-BeingDB also includes an interactive REPL:
+Open the REPL:
 
 ```bash
 beingdb repl --pack ./pack_store
@@ -167,14 +125,14 @@ beingdb repl --pack ./pack_store
 Type a query and finish it with a blank line:
 
 ```text
-beingdb> find Artist, Work, Exhibition
+beingdb> find Work, Medium
 ...> where
-...>   created(Artist, Work)
-...>   shown_in(Work, Exhibition)
+...>   created_by(Work, kevin_atherton)
+...>   uses_medium(Work, Medium)
 ...>
 ```
 
-The REPL uses the predicates in the database to provide a query environment tailored to the available facts.
+`:predicates` lists what you can ask about, `:resolve <text>` finds the stored values a question mentions, `:about <value>` shows everything about one of them, and `:help` lists the other commands.
 
 ## Run in the browser
 
@@ -200,13 +158,7 @@ If your facts are in a GitHub repository, bundle into its `docs/` folder and let
 
 ## Example
 
-A sample repository is available at:
-
-[github.com/jptmoore/beingdb-sample-facts](https://github.com/jptmoore/beingdb-sample-facts)
-
-It provides a small dataset that can be cloned, compiled and queried with BeingDB.
-
-For a larger dataset running entirely in the browser, see the [REWIND interviews](https://beingdb.github.io/beingdb-rewind-interviews/) site and the [BeingDB tutorial](https://beingdb.github.io/beingdb-wasm/tutorial/) built on it.
+The [REWIND interviews](https://github.com/beingdb/beingdb-rewind-interviews) repository is a complete example: 1,778 facts in `predicates/`, published as [a site you can query](https://beingdb.github.io/beingdb-rewind-interviews/). The [BeingDB tutorial](https://beingdb.github.io/beingdb-wasm/tutorial/) is built on it.
 
 ## Documentation
 

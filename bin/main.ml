@@ -14,7 +14,6 @@ let () =
       `P "pull - Pull and merge updates";
       `P "import - Import flat files (dev only)";
       `P "compile - Compile Git to Pack";
-      `P "serve - Serve queries from Pack";
       `P "repl - Interactive query REPL against a Pack store";
       `P "export - Export a Pack store for querying in a web browser";
     ] in
@@ -25,7 +24,6 @@ let () =
         Beingdb.Cli_pull.cmd;
         Beingdb.Cli_import.cmd;
         Beingdb.Cli_compile.cmd;
-        Beingdb.Cli_serve.cmd;
         Beingdb.Cli_repl.cmd;
         Beingdb.Cli_export.cmd;
       ]

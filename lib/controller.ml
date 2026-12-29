@@ -2,47 +2,6 @@
 
 open Lwt.Infix
 
-(** Convert fact arguments to typed JSON: a list of [{"type":..,"value":..}]. *)
-let fact_to_json (args : Value.t list) = `List (List.map Value.to_json args)
-
-(** List predicates with optional samples *)
-let list_predicates ~samples store =
-  match samples with
-  | None ->
-      Model.list_predicates store
-      >>= fun predicates ->
-      let predicates_json = List.map (fun pred ->
-        `Assoc [
-          "name", `String pred.Model.name;
-          "arity", `Int pred.Model.arity
-        ]
-      ) predicates in
-      let json = `Assoc [
-        "predicates", `List predicates_json
-      ] in
-      Lwt.return (Ok json)
-  | Some limit ->
-      Model.list_predicates_with_samples ~samples:limit store
-      >>= fun predicates ->
-      let predicates_json = List.map (fun pred ->
-        let base = [
-          "name", `String pred.Model.name;
-          "arity", `Int pred.Model.arity
-        ] in
-        match pred.Model.sample_facts with
-        | None -> `Assoc base
-        | Some sample_facts ->
-            `Assoc (base @ [
-              "samples", `List (List.map (fun (f : Fact.t) -> fact_to_json f.arguments) sample_facts);
-              "sample_count", `Int (List.length sample_facts)
-            ])
-      ) predicates in
-      let json = `Assoc [
-        "predicates", `List predicates_json;
-        "samples_per_predicate", `Int limit
-      ] in
-      Lwt.return (Ok json)
-
 (** List predicates with full schema detail (argument type signatures,
     fact counts, bounded examples) and the query-environment fingerprint,
     for programmatic/LLM discovery of the dataset's shape. Optionally
@@ -65,27 +24,10 @@ let list_predicates_detailed ?q ?names store =
   let predicates = List.filter matches_filters env.Query_environment.predicates in
   Lwt.return (Ok (Query_environment.to_json ~predicates env))
 
-(** Query single predicate with validation *)
-let query_predicate ~max_results store predicate =
-  (* Validate predicate name *)
-  match Query_validation.validate_predicate_name predicate with
-  | Error err -> Lwt.return (Error (Query_validation.error_message err))
-  | Ok () ->
-      Model.query_predicate ~limit:max_results store predicate
-      >>= fun facts ->
-      let json = `Assoc [
-        "predicate", `String predicate;
-        "facts", `List (List.map (fun (fact : Fact.t) -> fact_to_json fact.arguments) facts);
-        "count", `Int (List.length facts);
-        "limited", `Bool true;
-        "max_results", `Int max_results
-      ] in
-      Lwt.return (Ok json)
-
 (** {2 Expressive query language and unified query dispatch}
 
-    [run_query] is the single entry point for [POST /query] and the REPL's
-    query commands. Queries are always the find/where language; BeingDB
+    [run_query] is the single entry point for the REPL's query commands.
+    Queries are always the find/where language; BeingDB
     lowers them to its internal core form ({!Core_query}) and runs them
     through the one planner/executor, then applies the
     projection/order/distinct/limit/offset pipeline ({!Core_query.apply}).
@@ -93,9 +35,7 @@ let query_predicate ~max_results store predicate =
     Every response is one of:
     - [Success json]: executed/validated/explained successfully. For all
       three actions (including [execute]), [json] always carries
-      [languageVersion]/[environmentFingerprint], so an MCP client can
-      cache schema/version knowledge purely from ordinary query
-      responses, without a separate [/predicates] round trip.
+      [languageVersion]/[environmentFingerprint].
     - [Invalid json]: a well-formed request whose *query* is invalid --
       [json] always has the shape [{"valid": false, "errors": [...],
       "warnings": [...], "language", "languageVersion",
@@ -124,8 +64,7 @@ let core_error_json ~code ~message ?groups () =
 (** [language]/[languageVersion]/[environmentFingerprint] fields, as
     appended to "execute" action success responses (in addition to
     validate/explain's {!validation_envelope}, which carries the same
-    three fields) so clients can cache schema knowledge from ordinary
-    query responses alone, without a separate [/predicates] call. *)
+    three fields). *)
 let with_environment_fields ~language (env : Query_environment.t) =
   [
     ("language", `String language);
@@ -233,7 +172,7 @@ let with_query_timeout f =
 (** Execute a lowered DSL query: the safety-checked, timed execution
     through {!Model.execute_query}, followed by {!Core_query.apply} for
     projection/distinct/order. The full projected result is always
-    materialised, so [total] is exact; [offset]/[limit] and the server's
+    materialised, so [total] is exact; [offset]/[limit] and the
     [max_results] cap then select the page. Predicate names, arities,
     connectivity, and safe negation are all already guaranteed by
     {!Dsl_lower.lower} by the time a query reaches here. *)
@@ -259,7 +198,7 @@ let execute_dsl ~max_results store query_str =
             let total = List.length all_rows in
             let rows = List.filteri (fun i _ -> i >= offset && i < offset + effective_limit) all_rows in
             let has_more = offset + List.length rows < total in
-            (* Truncated: the server cap, not the query's own limit, cut the result. *)
+            (* Truncated: the max_results cap, not the query's own limit, cut the result. *)
             let truncated = has_more && (match cq.Core_query.limit with Some n -> n > max_results | None -> true) in
             let truncation_warning =
               if truncated then
@@ -270,7 +209,7 @@ let execute_dsl ~max_results store query_str =
                       ( "message",
                         `String
                           (Printf.sprintf
-                             "Only the first %d rows are returned (the server's max_results limit); more rows match. Page through \
+                             "Only the first %d rows are returned (the row limit); more rows match. Page through \
                               them with 'offset', or add constraints to narrow the query."
                              max_results) );
                     ];
@@ -313,7 +252,7 @@ let diagnose_dsl store query_str =
       Db.Diagnostics.fields store env query_str >>= fun fields ->
       Lwt.return (Success (`Assoc (fields @ with_environment_fields ~language:"dsl" env))))
 
-(** Unified query entry point for [POST /query] and the REPL. Queries are
+(** Unified query entry point. Queries are
     always the find/where language: [language] may be omitted or
     ["dsl"]; ["core"] is rejected as [unsupported_language] (BeingDB keeps
     the core form only internally, as the target the DSL lowers to).
@@ -378,20 +317,26 @@ let with_lookup_fields env = function `Assoc fields -> `Assoc (fields @ lookup_f
 
 let internal_failure exn = Lwt.return (Failure { code = "internal_error"; message = Printf.sprintf "Lookup error: %s" (Printexc.to_string exn) })
 
-let resolve ?max_candidates store text =
-  Lwt.catch
-    (fun () ->
-      Db.Environment.load_or_build store >>= fun env ->
-      lookup_index store env >>= fun index ->
-      match Db.Lookup.resolve ?max_candidates env index text with
-      | Ok json -> Lwt.return (Success (with_lookup_fields env json))
-      | Error (code, message) -> Lwt.return (Failure { code; message }))
-    internal_failure
+let with_bounded name ~max value f =
+  if value >= 1 && value <= max then f ()
+  else Lwt.return (Failure { code = "invalid_parameter"; message = Printf.sprintf "'%s' must be an integer from 1 to %d." name max })
 
-let about ?limit store literal =
-  match Value_lookup.parse_value literal with
-  | Error message -> Lwt.return (Failure { code = "invalid_value"; message = Printf.sprintf "Invalid value %S: %s" literal message })
-  | Ok value ->
-      with_query_timeout (fun () ->
+let resolve ?(max_candidates = 10) store text =
+  with_bounded "candidates" ~max:50 max_candidates (fun () ->
+      Lwt.catch
+        (fun () ->
           Db.Environment.load_or_build store >>= fun env ->
-          Db.Lookup.about ?limit store env value >>= fun json -> Lwt.return (Success (with_lookup_fields env json)))
+          lookup_index store env >>= fun index ->
+          match Db.Lookup.resolve ~max_candidates env index text with
+          | Ok json -> Lwt.return (Success (with_lookup_fields env json))
+          | Error (code, message) -> Lwt.return (Failure { code; message }))
+        internal_failure)
+
+let about ?(limit = 20) store literal =
+  with_bounded "limit" ~max:100 limit (fun () ->
+      match Value_lookup.parse_value literal with
+      | Error message -> Lwt.return (Failure { code = "invalid_value"; message = Printf.sprintf "Invalid value %S: %s" literal message })
+      | Ok value ->
+          with_query_timeout (fun () ->
+              Db.Environment.load_or_build store >>= fun env ->
+              Db.Lookup.about ~limit store env value >>= fun json -> Lwt.return (Success (with_lookup_fields env json))))

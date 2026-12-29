@@ -1,282 +1,47 @@
 # BeingDB API Reference
 
-BeingDB provides a RESTful HTTP API for querying facts from the pack store.
+BeingDB is queried in two ways: with the [REPL](getting-started.md#interactive-repl),
+or from JavaScript in the browser with
+[beingdb-wasm](https://github.com/beingdb/beingdb-wasm#the-javascript-api). Both
+run the same engine and return the same JSON, described here.
 
-## Base URL
-
-```
-http://localhost:8080
-```
-
-Configure port via `--port` flag or `PORT` environment variable.
-
-## Endpoints
-
-### Health Check
-
-```
-GET /
-```
-
-Returns `200 OK` with a JSON body.
-
-**Use case:** Container health checks, uptime monitoring
-
-**Example:**
-```bash
-curl http://localhost:8080/
-```
-
-Response:
-```json
-{ "status": "OK" }
-```
-
----
-
-### Version
-
-```
-GET /version
-```
-
-Returns BeingDB version information.
-
-**Response:**
-```json
-{
-  "name": "BeingDB",
-  "version": "0.5.1"
-}
-```
-
-**Example:**
-```bash
-curl http://localhost:8080/version
-```
-
----
-
-### List Predicates
-
-```
-GET /predicates
-```
-
-Lists all available predicates in the pack store with their arities.
-
-**Query Parameters:**
-- `samples` (optional, integer, max 1000) - Include N sample facts for each predicate
-- `detailed` (optional, `true`/`1`) - Return full schema detail instead: per-argument observed types, fact counts, bounded typed examples, any declared roles, semantic types and descriptions, and the query-environment fingerprint (see below); mutually exclusive with `samples`
-- `q` (optional, string, only with `detailed`) - Filter to predicates whose name contains this substring (case-insensitive)
-- `names` (optional, comma-separated string, only with `detailed`) - Filter to an exact set of predicate names
-
-**Response (without samples):**
-```json
-{
-  "predicates": [
-    {"name": "created", "arity": 2},
-    {"name": "shown_in", "arity": 2},
-    {"name": "held_at", "arity": 2},
-    {"name": "keyword", "arity": 1}
-  ]
-}
-```
-
-**Response (with samples):**
-```json
-{
-  "predicates": [
-    {
-      "name": "created",
-      "arity": 2,
-      "samples": [
-        [{"type": "atom", "value": "tina_keane"}, {"type": "atom", "value": "she"}],
-        [{"type": "atom", "value": "tina_keane"}, {"type": "atom", "value": "faded_wallpaper"}]
-      ],
-      "sample_count": 2
-    },
-    {
-      "name": "birth_year",
-      "arity": 2,
-      "samples": [
-        [{"type": "atom", "value": "tina_keane"}, {"type": "year", "value": "1951"}]
-      ],
-      "sample_count": 1
-    }
-  ],
-  "samples_per_predicate": 20
-}
-```
-
-**Examples:**
-```bash
-# List predicates without samples
-curl http://localhost:8080/predicates
-
-# List predicates with 20 sample facts each
-curl http://localhost:8080/predicates?samples=20
-
-# Full schema detail, filtered by name substring
-curl 'http://localhost:8080/predicates?detailed=true&q=creat'
-```
-
-**Response (`detailed=true`):**
-```json
-{
-  "predicates": [
-    {
-      "name": "created_by",
-      "arity": 2,
-      "count": 3,
-      "description": "Relates a work to the person who created it.",
-      "arguments": [
-        {"position": 0, "types": ["atom"], "role": "Work", "semanticType": "work"},
-        {"position": 1, "types": ["atom"], "role": "Creator", "semanticType": "person"}
-      ],
-      "examples": [
-        [{"type": "atom", "value": "she"}, {"type": "atom", "value": "tina_keane"}]
-      ]
-    }
-  ],
-  "environmentFingerprint": "sha256:3a1f...c9",
-  "languageVersion": "beingdb-dsl/1"
-}
-```
-
-| Field | Present | Source |
+| Operation | REPL | JavaScript |
 |---|---|---|
-| `name`, `arity`, `count` | always | compiled facts |
-| `arguments[].position`, `arguments[].types` | always | observed value types at that position |
-| `examples` | always (may be empty) | up to 3 stored facts |
-| `description` | only if declared | predicate declaration |
-| `arguments[].role` | only if argument roles are declared | predicate declaration |
-| `arguments[].semanticType` | only if that argument's semantic type is declared | predicate declaration |
+| [Run a query](#execute-a-query) | type the query, then a blank line | `query(dsl)` |
+| [Validate](#validate-and-explain) | `:validate` | `validate(dsl)` |
+| [Explain](#validate-and-explain) | `:explain` | `explain(dsl)` |
+| [Diagnose](#diagnose-dsl) | `:diagnose` | `diagnose(dsl)` |
+| [Inspect the schema](#schema) | `:predicates`, `:describe <name>`, `:environment` | `predicates()` |
+| [Resolve names in text](#resolve-values-mentioned-in-text) | `:resolve <text>` | `resolve(text, candidates)` |
+| [Everything about a value](#everything-about-a-value) | `:about <value>` | `about(value, limit)` |
 
-Declarations are optional `%!` comments in the predicate's source file,
-compiled into the pack. Description, roles and semantic types are
-independent: a predicate may have just a description, just roles, or
-any combination (see
-[Predicate declarations](query-language.md#predicate-declarations-optional)).
-Semantic types are descriptive labels and are not checked against the
-facts. Predicates without a declaration return exactly the fields shown
-before declarations existed, so existing clients are unaffected.
+The REPL prints the schema as text, and errors that are not about the query as
+`Error [code]: message`. Everything else is the JSON below.
 
-The fingerprint is deterministic (SHA-256 over sorted predicate names,
-arities, observed argument types, any declared roles, semantic types and
-descriptions, and the query-language version; formatted as
-`"sha256:<lowercase hex digest>"`) and changes whenever any of those
-change. Packs without declarations keep the fingerprint they had before
-declarations existed. This is useful for invalidating cached prompts
-or schema descriptions built from this endpoint. The same fingerprint
-is exposed, under the same `environmentFingerprint` key, in REPL
-startup and every `POST /query` response (`execute`, `validate`, and
-`explain` and `diagnose` alike) -- so a client never has to make a
-separate call to this endpoint just to learn it.
+## Execute a query
 
-**Use cases:** 
-- Discovery and autocomplete (without samples)
-- Schema exploration and validation (with samples, or `detailed=true` for typed argument signatures)
-- Bot/LLM predicate caching with example facts and a cache-invalidation fingerprint
-
-**Performance note:** Using `samples` parameter is optimized for large datasets and prevents file descriptor exhaustion by limiting reads per predicate.
-
----
-
-### Get All Facts for a Predicate
+Runs a `find`/`where` query: pattern matching, joins, typed comparisons,
+`optional`/`either`/`or`/`not`, ordering and paging. See
+[Query Language](query-language.md) for the syntax.
 
 ```
-GET /query/:predicate
+find Work, Medium
+where
+  created_by(Work, kevin_atherton)
+  uses_medium(Work, Medium)
+order by Work, Medium
+limit 2
 ```
 
-Retrieves all facts for a specific predicate.
-
-**Parameters:**
-- `:predicate` (path) - The predicate name
-
-**Response:**
 ```json
 {
-  "predicate": "created",
-  "facts": [
-    [{"type": "atom", "value": "tina_keane"}, {"type": "atom", "value": "she"}],
-    [{"type": "atom", "value": "tina_keane"}, {"type": "atom", "value": "faded_wallpaper"}]
-  ]
-}
-```
-
-**Example:**
-```bash
-curl http://localhost:8080/query/created
-```
-
-**Use case:** Full predicate export, ETL, exploration
-
-**Note:** No pagination available for this endpoint. For large predicates, use `POST /query` instead.
-
----
-
-### Execute Query
-
-```
-POST /query
-```
-
-Run a `find`/`where` query: pattern matching, joins, typed comparisons,
-`optional`/`either`/`or`/`not`, ordering and paging.
-
-**Request Body:**
-```json
-{
-  "query": "find Artist, Work, Exhibition\nwhere\n  created(Artist, Work)\n  shown_in(Work, Exhibition)\nlimit 10"
-}
-```
-
-**Body Parameters:**
-- `query` (string, required) - The `find`/`where` query text. Line breaks are written `\n` in JSON. Paging is part of the text: `limit N` and `offset N` lines at the end of the query.
-- `action` (string, optional) - `"execute"` (default), `"validate"` (check without running), `"explain"` (show the access plan without running), or `"diagnose"` (validation plus data-aware diagnostics and proven repairs, without running -- see [Diagnose](#diagnose-dsl))
-- `language` (string, optional) - May be omitted; the only accepted value is `"dsl"`. `"core"` is rejected with `unsupported_language`, any other value with `unknown_language`.
-
-Request-level `offset` and `limit` fields are not accepted; a request
-that includes either is rejected with `unsupported_parameter` (HTTP
-400). Text that is not a `find`/`where` query, such as a bare pattern
-`created(A, W)`, fails validation with a `syntax_error`.
-
-See [Query Language](query-language.md#query-syntax) for the full
-`find`/`where` syntax, validation error shapes, and REPL equivalents.
-
-**Response:**
-```json
-{
-  "variables": ["Artist", "Work", "Exhibition"],
+  "variables": ["Work", "Medium"],
   "results": [
-    {
-      "Artist": {"type": "atom", "value": "tina_keane"},
-      "Work": {"type": "atom", "value": "she"},
-      "Exhibition": {"type": "atom", "value": "rewind_exhibition_1995"}
-    }
-  ],
-  "count": 1,
-  "total": 1,
-  "hasMore": false,
-  "truncated": false,
-  "warnings": [],
-  "language": "dsl",
-  "languageVersion": "beingdb-dsl/1",
-  "environmentFingerprint": "sha256:3a1f...c9"
-}
-```
-
-**Response (one page of a larger result, `limit 2`):**
-```json
-{
-  "variables": ["Artist", "Work"],
-  "results": [
-    { "Artist": {"type": "atom", "value": "tina_keane"}, "Work": {"type": "atom", "value": "she"} },
-    { "Artist": {"type": "atom", "value": "tina_keane"}, "Work": {"type": "atom", "value": "faded_wallpaper"} }
+    { "Work": {"type": "atom", "value": "gallery_guide"}, "Medium": {"type": "atom", "value": "performance"} },
+    { "Work": {"type": "atom", "value": "gallery_guide"}, "Medium": {"type": "atom", "value": "video"} }
   ],
   "count": 2,
-  "total": 156,
+  "total": 6,
   "hasMore": true,
   "truncated": false,
   "warnings": [],
@@ -287,91 +52,52 @@ See [Query Language](query-language.md#query-syntax) for the full
 ```
 
 Each value in a result is a typed object, `{"type": ..., "value": ...}`
-(see [query-language.md](query-language.md#json-result-format)), or
+(see [JSON result format](query-language.md#json-result-format)), or
 `null` for a variable left unbound by an unmatched `optional` block.
 Exact decimal values are always encoded as JSON strings to avoid
 precision loss.
 
-**Response Fields** (in this order):
+**Fields** (in this order):
+
 - `variables` - Array of variable names in `find` order
 - `results` - Array of result rows, each an object keyed by variable name
 - `count` - Number of rows in this response (for an [aggregate](query-language.md#counting) query, rows are groups, and each `count(Var)`, `sum(Var)`, `avg(Var)`, `min(Var)` or `max(Var)` is a column)
-- `total` - Number of rows the whole query matches (after `distinct`), independent of the query's `limit`/`offset` and the server's `max_results`
-- `hasMore` - `true` if more matching rows exist after this page, whether the query's own `limit` or the server's `max_results` stopped it
-- `truncated` - `true` if the server's `max_results` cap, not the query's own `limit`, cut the result; a `results_truncated` entry is then added to `warnings`. Page on with `limit`/`offset` in the query text, or narrow the query.
+- `total` - Number of rows the whole query matches (after `distinct`), independent of the query's `limit`/`offset` and the row cap
+- `hasMore` - `true` if more matching rows exist after this page, whether the query's own `limit` or the row cap stopped it
+- `truncated` - `true` if the [row cap](#safety-limits), not the query's own `limit`, cut the result; a `results_truncated` entry is then added to `warnings`. Page on with `limit`/`offset` in the query text, or narrow the query.
 - `warnings` - Advisory warnings (for example `heterogeneous_position`, `results_truncated`)
-- `diagnostics`, `provablyEmpty`, `repair` (only when nothing matched: the first page is empty, or a [count](query-language.md#counting) is 0 because no rows matched) - the same data-aware explanation the [`diagnose`](#diagnose-dsl) action gives, so a client learns why there are no rows without a second call. `provablyEmpty: false` with no error diagnostics means BeingDB found no reason in the query itself: the facts are simply not recorded.
+- `diagnostics`, `provablyEmpty`, `repair` (only when nothing matched: the first page is empty, or a [count](query-language.md#counting) is 0 because no rows matched) - the same data-aware explanation [diagnose](#diagnose-dsl) gives, so a client learns why there are no rows without a second call. `provablyEmpty: false` with no error diagnostics means BeingDB found no reason in the query itself: the facts are simply not recorded.
 - `language` - Always `"dsl"`
-- `languageVersion` - The query language version (same value as `/predicates?detailed=true`)
-- `environmentFingerprint` - The dataset schema fingerprint (same value as `/predicates?detailed=true`); lets a client cache schema knowledge from ordinary query responses alone, without a separate `/predicates` call. Present on every `POST /query` response body, not just `validate`/`explain`.
+- `languageVersion` - The query language version
+- `environmentFingerprint` - The [schema fingerprint](#schema)
 
-**Examples:**
+An invalid query returns the [query-invalid](#error-response-shapes) shape
+instead.
 
-Simple pattern:
-```bash
-curl -X POST http://localhost:8080/query \
-  -H "Content-Type: application/json" \
-  -d '{"query": "find Artist, Work\nwhere\n  created(Artist, Work)"}'
+## Validate and explain
+
+Both check a query against the data without running it, and return
+`valid`, `errors`, `warnings` and the `language`, `languageVersion` and
+`environmentFingerprint` fields.
+
+- **Validate** adds `variables`, `projection` and `distinct`.
+- **Explain** adds `projection`, `distinct`, `normalizedCoreQuery`, a
+  structured `plan` and a readable `planText`. See
+  [Explain](query-language.md#explain).
+
+## Diagnose (DSL)
+
+Checks a query against the data without running it, and reports only what
+BeingDB can establish exactly. It is meant for clients that generate queries
+(for example with a language model), so they can fix cheap, provable mistakes
+before spending another expensive generation. The result has the validation
+fields exactly as validate reports them, plus `diagnostics`, `provablyEmpty`
+and, when BeingDB can prove a correction, `repair`.
+
 ```
-
-Join, first page of 10:
-```bash
-curl -X POST http://localhost:8080/query \
-  -H "Content-Type: application/json" \
-  -d '{"query": "find Artist, Work, Exhibition\nwhere\n  created(Artist, Work)\n  shown_in(Work, Exhibition)\norder by Work\nlimit 10\noffset 0"}'
-```
-
-With constants:
-```bash
-curl -X POST http://localhost:8080/query \
-  -H "Content-Type: application/json" \
-  -d '{"query": "find Work\nwhere\n  created(tina_keane, Work)"}'
-```
-
-String literals:
-```bash
-curl -X POST http://localhost:8080/query \
-  -H "Content-Type: application/json" \
-  -d '{"query": "find Doc\nwhere\n  keyword(Doc, \"neural networks\")"}'
-```
-
-Validate without executing:
-```bash
-curl -X POST http://localhost:8080/query \
-  -H "Content-Type: application/json" \
-  -d '{"action": "validate", "query": "find X\nwhere\n  artst(X)"}'
-```
-
-A query that fails validation (`execute` or `validate`) returns HTTP 400
-with the structured error list directly as the body (not wrapped in
-`"error"`) -- see [Error response shapes](#error-response-shapes):
-```json
-{
-  "valid": false,
-  "errors": [
-    {"code": "unknown_predicate", "message": "Unknown predicate 'artst'; did you mean: artist?", "line": 2, "column": 3, "predicate": "artst", "suggestions": ["artist"]}
-  ],
-  "warnings": [],
-  "language": "dsl",
-  "languageVersion": "beingdb-dsl/1",
-  "environmentFingerprint": "sha256:3a1f...c9"
-}
-```
-
-### Diagnose (DSL)
-
-`"action": "diagnose"` checks a DSL query against the data without running
-it, and reports only what BeingDB can establish exactly. It is meant for
-clients that generate queries (for example a language model behind MCP or
-in the browser), so they can fix cheap, provable mistakes before spending
-another expensive generation. The response is always HTTP 200: validation
-fields exactly as `validate` reports them, plus `diagnostics`,
-`provablyEmpty` and, when BeingDB can prove a correction, `repair`.
-
-```bash
-curl -X POST http://localhost:8080/query \
-  -H "Content-Type: application/json" \
-  -d '{"language": "dsl", "action": "diagnose", "query": "find Work\nwhere\n  created_by(david_critchley, Work)"}'
+find Work
+where
+  created_by(david_critchley, Work)
 ```
 
 ```json
@@ -469,23 +195,66 @@ A `repair` is offered only when BeingDB can prove it:
 
 `repair.query` is the original text with only the repaired clauses'
 lines rewritten; it is returned only if it parses back to exactly the
-repaired query. Run it (or `diagnose` it again) like any other query.
+repaired query. Run it (or diagnose it again) like any other query.
 
----
+## Schema
 
-### Resolve values mentioned in text
+Every predicate with its observed argument types, fact count, examples and any
+declarations, plus the fingerprint. This is `predicates()` in JavaScript; the
+REPL's `:describe <name>` prints the same details for one predicate.
 
-```http
-GET /resolve?text=<text>&candidates=<n>
+```json
+{
+  "predicates": [
+    {
+      "name": "created_by",
+      "arity": 2,
+      "count": 133,
+      "description": "Relates a work to the artist or artist group who made it.",
+      "arguments": [
+        {"position": 0, "types": ["atom"], "role": "Work"},
+        {"position": 1, "types": ["atom"], "role": "Artist"}
+      ],
+      "examples": [
+        [{"type": "atom", "value": "contortions"}, {"type": "atom", "value": "mike_stubbs"}]
+      ]
+    }
+  ],
+  "environmentFingerprint": "sha256:3a1f...c9",
+  "languageVersion": "beingdb-dsl/1"
+}
 ```
+
+| Field | Present | Source |
+|---|---|---|
+| `name`, `arity`, `count` | always | compiled facts |
+| `arguments[].position`, `arguments[].types` | always | observed value types at that position |
+| `examples` | always (may be empty) | up to 3 stored facts |
+| `description` | only if declared | predicate declaration |
+| `arguments[].role` | only if argument roles are declared | predicate declaration |
+| `arguments[].semanticType` | only if that argument's semantic type is declared | predicate declaration |
+
+Declarations are optional `%!` comments in the predicate's source file,
+compiled into the pack. Description, roles and semantic types are
+independent (see
+[Predicate declarations](query-language.md#predicate-declarations-optional)).
+Semantic types are descriptive labels and are not checked against the facts.
+
+The fingerprint is a SHA-256 over sorted predicate names, arities, observed
+argument types, any declared roles, semantic types and descriptions, and the
+query-language version. It changes whenever any of those change, which makes it
+useful for invalidating prompts or schema descriptions built from this data. It
+does **not** cover the facts themselves, so it does not identify a version of a
+dataset. Every query result carries the same `environmentFingerprint`.
+
+## Resolve values mentioned in text
 
 Finds the stored values a piece of text mentions, for example the names
 in a user's question, so a client can write a query with the right
 constants (or ask which one was meant). Not part of the query language.
 
-**Parameters:**
-- `text` (required): up to 2,000 bytes.
-- `candidates` (optional, 1-50, default 10): candidates returned per mention.
+- `text`: up to 2,000 bytes.
+- `candidates` (1-50, default 10): candidates returned per mention.
 
 Text is split into words, ignoring case, punctuation and a possessive
 `'s`, and word sequences (longest first) are matched against the names of
@@ -501,12 +270,8 @@ every atom, string and language-tagged string in the facts:
 
 Single-word matches need at least 3 characters and are never numbers.
 
-**Example:**
-```bash
-curl -G http://localhost:8080/resolve --data-urlencode 'text=What did david critchly make with Hall?'
-```
+For "What did david critchly make with Hall?":
 
-**Response:**
 ```json
 {
   "text": "What did david critchly make with Hall?",
@@ -547,32 +312,22 @@ curl -G http://localhost:8080/resolve --data-urlencode 'text=What did david crit
   predicate and argument position holding the value, with any declared
   role and semantic type.
 
-The first request builds a name index by reading every fact once; later
-requests reuse it until the store's predicates or fact counts change.
+The first call builds a name index by reading every fact once; later calls
+reuse it until the data changes.
 
-**Errors:** `400 malformed_request` (no `text`), `400 invalid_parameter`
-(bad `candidates`), `413 text_too_long`.
+**Errors:** `invalid_parameter` (bad `candidates`), `text_too_long`.
 
-### Everything about a value
-
-```http
-GET /about?value=<literal>&limit=<n>
-```
+## Everything about a value
 
 Every fact a value occurs in, grouped by predicate and argument position:
 the data behind a page about a person, place or work.
 
-**Parameters:**
-- `value` (required): one literal in query syntax: `judith_goddard`,
-  `"Hey Bud"` (URL-encoded), `@1979`, `42`.
-- `limit` (optional, 1-100, default 20): facts returned per group.
+- `value`: one literal in query syntax: `judith_goddard`, `"Hey Bud"`,
+  `@1979`, `42`.
+- `limit` (1-100, default 20): facts returned per group.
 
-**Example:**
-```bash
-curl 'http://localhost:8080/about?value=judith_goddard&limit=2'
-```
+For `judith_goddard` with a limit of 2:
 
-**Response:**
 ```json
 {
   "value": { "type": "atom", "value": "judith_goddard" },
@@ -602,112 +357,27 @@ curl 'http://localhost:8080/about?value=judith_goddard&limit=2'
   from [`label`/`alias`](query-language.md#naming-values-label-and-alias)
   facts, which are not listed as groups.
 - `roles` is `null` unless every argument has a declared role.
-- Groups follow the predicate order of `GET /predicates?detailed=true`; facts
+- Groups follow the predicate order of the [schema](#schema); facts
   within a group are in a stable order. A value that occurs nowhere gives
   `"facts": 0` and no groups.
 - Uses indexed lookups only.
 
-**Errors:** `400 malformed_request` (no `value`), `400 invalid_value`
-(not a single literal), `400 invalid_parameter` (bad `limit`).
-
----
+**Errors:** `invalid_value` (not a single literal), `invalid_parameter` (bad
+`limit`).
 
 ## Error response shapes
 
-BeingDB distinguishes two error families, never mixing a string and an
-object under the same `"error"` key:
+There are two kinds of error, and they never share a shape.
 
-**Query-invalid** -- the request itself was fine, but the query is
-invalid (syntax error, unknown predicate, arity/type mismatch,
-disconnected query, unsafe negation, unbound projection/ordering
-variable, ...). Returned by `POST /query` for `action: "validate"`, for
-`action: "explain"` when lowering fails, and for `action: "execute"`
-when the query fails validation. Always:
+**Query-invalid**: the query has a problem (syntax error, unknown predicate,
+arity or type mismatch, disconnected query, unsafe negation, unbound variable,
+...).
 
-```json
-{
-  "valid": false,
-  "errors": [ { "code": "...", "message": "..." } ],
-  "warnings": [],
-  "language": "dsl",
-  "languageVersion": "beingdb-dsl/1",
-  "environmentFingerprint": "sha256:..."
-}
-```
-
-See [Query Language](query-language.md#validation) for the full list of
-error codes.
-
-**Request/runtime failure** -- malformed JSON, a missing required field,
-a query timeout, an internal error, an unsupported or unrecognized
-`language`/`action` value, or request-level `offset`/`limit` fields.
-Unrelated to whether the query text is valid. Always:
-
-```json
-{ "error": { "code": "malformed_request", "message": "The request body is not valid JSON." } }
-```
-
-`code` is one of: `malformed_request`, `invalid_request` (the simpler
-endpoints that don't yet carry a specific code), `timeout`,
-`internal_error`, `execution_error`, `result_too_large`, `scan_limit_exceeded`,
-`unsupported_language`, `unknown_language`, `unknown_action`,
-`unsupported_parameter`, `aggregate_overflow` (a
-[`sum`](query-language.md#sum-average-minimum-and-maximum) too large for a
-64-bit number), `invalid_parameter`, `invalid_value` and `text_too_long`
-(HTTP 413) from the [lookup endpoints](#resolve-values-mentioned-in-text),
-`query_too_long` (HTTP 413), `server_busy` (HTTP 429). See
-[Safety limits](#safety-limits) for the last two.
-
-`scan_limit_exceeded` means the query reads more facts than
-`max_scanned_facts`, for example a `contains` or `!=` filter over a very
-large predicate; add constants or narrower comparisons.
-
-`result_too_large` means the query matches more rows than
-`max_intermediate_results`. BeingDB returns this error rather than a
-partial result, because a partial result would give a wrong `total` and
-order rows from an arbitrary subset:
-
-```json
-{ "error": { "code": "result_too_large", "message": "Result too large: the query matches more than 10000 rows (max_intermediate_results), so it cannot be evaluated, counted or ordered completely. Add constraints to narrow it." } }
-```
-
-### Common Errors
-
-**400 Bad Request - Invalid JSON body**
-```json
-{ "error": { "code": "malformed_request", "message": "The request body is not valid JSON." } }
-```
-
-**400 Bad Request - Missing Query Field**
-```json
-{ "error": { "code": "malformed_request", "message": "Missing 'query' field" } }
-```
-
-**400 Bad Request - Core query language**
-```json
-{ "error": { "code": "unsupported_language", "message": "The core query language is no longer accepted; send a find/where query instead (omit 'language' or set it to \"dsl\"), e.g. \"find A, W\\nwhere\\n  created(A, W)\"." } }
-```
-
-**400 Bad Request - Request-level offset/limit**
-```json
-{ "error": { "code": "unsupported_parameter", "message": "Request-level 'offset' and 'limit' are not supported; put 'limit N' and 'offset N' at the end of the query text." } }
-```
-
-**400 Bad Request - Query Timeout**
-```json
-{ "error": { "code": "timeout", "message": "Query timeout after 5 seconds - query too expensive. Try limiting predicates or adding more specific constraints." } }
-```
-
-**400 Bad Request - Disconnected query (query-invalid, not a runtime error)**
 ```json
 {
   "valid": false,
   "errors": [
-    {
-      "code": "disconnected_query",
-      "message": "The query contains disconnected pattern groups and would produce a Cartesian product.",
-      "groups": [ ["person(Person)"], ["organisation(Organisation)"] ]
-    }
+    {"code": "unknown_predicate", "message": "Unknown predicate 'artst'; did you mean: artist?", "line": 2, "column": 3, "predicate": "artst", "suggestions": ["artist"]}
   ],
   "warnings": [],
   "language": "dsl",
@@ -716,120 +386,37 @@ order rows from an arbitrary subset:
 }
 ```
 
-**400 Bad Request - Invalid Predicate Name (GET /predicates, GET /query/:predicate)**
+See [Validation](query-language.md#validation) for the full list of codes.
+
+**Failure**: the query could not be run, or an argument was wrong.
+
 ```json
-{ "error": { "code": "invalid_request", "message": "Invalid predicate name 'Work|Person'. Predicate names must contain only lowercase letters, numbers, and underscores." } }
+{ "error": { "code": "result_too_large", "message": "Result too large: the query matches more than 10000 rows (max_intermediate_results), so it cannot be evaluated, counted or ordered completely. Add constraints to narrow it." } }
 ```
 
-**413 Payload Too Large - Query Too Long**
-```json
-{ "error": { "code": "query_too_long", "message": "Query is too long: 25000 bytes (maximum 20000). Try splitting it into smaller queries." } }
-```
-
-**429 Too Many Requests - Server Busy**
-```json
-{ "error": { "code": "server_busy", "message": "Too many concurrent queries; please retry shortly." } }
-```
-
----
+| Code | Meaning |
+|---|---|
+| `query_too_long`, `result_too_large`, `scan_limit_exceeded`, `timeout` | A [safety limit](#safety-limits) was reached |
+| `aggregate_overflow` | A [`sum`](query-language.md#sum-average-minimum-and-maximum) is too large for a 64-bit number |
+| `invalid_parameter`, `invalid_value`, `text_too_long` | A bad argument to resolve or about |
+| `invalid_export` | JavaScript only: `load` was given a file it cannot read |
+| `execution_error`, `internal_error` | Anything else that went wrong while running |
 
 ## Safety limits
 
-`beingdb serve` enforces sensible defaults to guard against expensive or
-malicious queries, overridable via an optional `--config <file.json>`
-(missing fields fall back to the defaults below):
+Fixed limits stop a query from taking over the terminal or the page:
 
-| Field | Default | Effect |
+| Limit | Value | Effect |
 |---|---|---|
-| `max_results` | 1000 | Hard cap on results returned per query |
-| `query_timeout` | 5.0 | Seconds before an executing or diagnosing query is aborted (`timeout`) |
-| `max_intermediate_results` | 10000 | Cap on the rows a query may match; a query matching more fails with `result_too_large` rather than returning a partial result |
-| `max_query_length` | 20000 | Cap, in bytes, on a raw query string, rejected before parsing (`query_too_long`, HTTP 413) |
-| `max_concurrent_queries` | 20 | Cap on simultaneously in-flight `POST /query`, `GET /predicates`, `GET /query/:predicate`, `GET /resolve` and `GET /about` requests; further requests get `server_busy` (HTTP 429) until one finishes |
-| `max_scanned_facts` | 1000000 | Facts one query may read (every candidate fact its patterns fetch, summed across joins). A query that reads more fails with `scan_limit_exceeded`, however few rows it matches; this bounds filters such as `!=` and `contains` that cannot use an index |
-| `max_diagnostic_facts` | 50000 | Facts one data-aware diagnostic check may read. The join and misspelling-suggestion checks (and the observed-range evidence) read every fact of a predicate; above this size they are skipped and reported as an info-level `check_skipped` diagnostic |
+| Rows returned | 1000 | Longer results are cut and marked `truncated`. In the REPL, change it with `--limit` or `:limit <n>` |
+| Rows matched (`max_intermediate_results`) | 10,000 | A query matching more fails with `result_too_large`, because a partial result would give a wrong `total` and order |
+| Facts read (`max_scanned_facts`) | 1,000,000 | Every candidate fact the patterns fetch, summed across joins. A query that reads more fails with `scan_limit_exceeded`, however few rows it matches; this bounds filters such as `!=` and `contains` that cannot use an index |
+| Facts read by one diagnostic check (`max_diagnostic_facts`) | 50,000 | Larger predicates are skipped with an info-level `check_skipped` diagnostic |
+| Query length | 20,000 bytes | A longer query is rejected before parsing (`query_too_long`) |
+| Time | 5 seconds | REPL only: a running query, diagnosis or `:about` is stopped (`timeout`) |
 
-```bash
-beingdb serve --pack ./pack_store --config ./beingdb.config.json
-```
-
-The `--max-results` CLI flag, if given, overrides the config file's
-`max_results`. These limits guard a single BeingDB process; per-client
-rate limiting still belongs in front of BeingDB, e.g. a reverse proxy
-(nginx, Caddy) -- the example nginx config in the repository provides a
-10 requests/second limit.
-
----
-
-## CORS
-
-BeingDB does not set CORS headers by default. Use a reverse proxy to add CORS headers if needed for browser-based clients.
-
----
-
-## Authentication
-
-BeingDB has no built-in authentication. Deploy behind:
-- Nginx with HTTP Basic Auth
-- OAuth2 Proxy
-- API Gateway with auth layer
-
-For read-only deployments, consider network isolation (VPC, firewall rules).
-
----
-
-## Performance
-
-**Single predicate queries:** Sub-millisecond for most datasets
-
-**Joins:** The full projected result is computed in memory, then the
-requested page is returned, so `total` is always exact
-- Fast for small result sets (< 1000 rows)
-- `limit`/`offset` reduce the response size, not the work; add constants or comparisons to narrow large joins
-- A query may match at most `max_intermediate_results` rows; beyond that it fails with `result_too_large` (see [Safety limits](#safety-limits))
-
-**Query optimization:** Automatic pattern reordering by selectivity
-
-**Caching:** Pack store is immutable; consider HTTP cache headers via reverse proxy
-
----
-
-## Client Libraries
-
-No official client libraries yet. Use standard HTTP libraries:
-
-**JavaScript/TypeScript:**
-```typescript
-const response = await fetch('http://localhost:8080/query', {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({
-    query: 'find Artist, Work\nwhere\n  created(Artist, Work)\nlimit 10\noffset 0'
-  })
-});
-const data = await response.json();
-```
-
-**Python:**
-```python
-import requests
-
-response = requests.post('http://localhost:8080/query', json={
-    'query': 'find Artist, Work\nwhere\n  created(Artist, Work)\nlimit 10\noffset 0'
-})
-data = response.json()
-```
-
-**curl:**
-```bash
-curl -X POST http://localhost:8080/query \
-  -H "Content-Type: application/json" \
-  -d '{"query": "find Artist, Work\nwhere\n  created(Artist, Work)\nlimit 10\noffset 0"}'
-```
-
----
-
-## Further Reading
+## Further reading
 
 - [Query Language](query-language.md)
-- [Installation Guide](installation.md)
+- [Getting Started](getting-started.md)
+- [beingdb-wasm](https://github.com/beingdb/beingdb-wasm)

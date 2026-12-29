@@ -3,7 +3,7 @@
     in-memory {!Beingdb_runtime.Memory_store}.
 
     Deliberately links only [beingdb_runtime] and core [lwt] -- no Unix,
-    Irmin, Git or Dream -- and drives Lwt without [Lwt_main], proving the
+    Irmin or Git -- and drives Lwt without [Lwt_main], proving the
     runtime needs no Unix scheduler. *)
 
 open Beingdb_runtime
