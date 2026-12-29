@@ -15,23 +15,19 @@ made_at(tape_tape, battersea_arts_centre).
 
 BeingDB compiles those facts into an optimized, read-only store that you can query in two ways: from an interactive REPL, or from JavaScript in a web browser.
 
+**To make a chatbot from your facts**, start with [beingdb-chatbot](https://github.com/beingdb/beingdb-chatbot#make-your-own-chatbot): it builds and publishes one from a GitHub repository, with nothing to install. This repository is the database underneath it.
+
+**To try it**, ask the [REWIND chatbot](https://beingdb.github.io/beingdb-rewind-interviews/) about video artists, [query the same facts yourself](https://beingdb.github.io/beingdb-rewind-interviews/explorer/), or learn the query language in the [interactive tutorial](https://beingdb.github.io/beingdb-wasm/tutorial/).
+
 ## Why BeingDB?
 
-The BeingDB query runtime compiles to WebAssembly, so a compiled fact store can be published as a static website and queried entirely client-side: no server, no account, and queries never leave the page. The same parser, validator, planner and evaluator run in the REPL and, unchanged, in the browser. **[Try it now](https://beingdb.github.io/beingdb-rewind-interviews/explorer/)** on the [REWIND](https://rewind.ac.uk/) artists' interviews, learn the query language in the [interactive tutorial](https://beingdb.github.io/beingdb-wasm/tutorial/), or see [Run in the browser](#run-in-the-browser) to publish your own facts.
+Document search is good at finding relevant text, but some questions are better answered from explicit facts: who made what, when, and with whom. BeingDB answers those, and can sit alongside document search in a larger system.
 
-RAG systems are good at retrieving relevant text, but some questions are better answered from explicit structured facts.
-
-BeingDB provides a factual layer that can sit alongside document retrieval:
-
-- **Git-versioned knowledge** — facts are plain text and can be reviewed, changed and versioned like source code.
-- **Fast read-only runtime** — compile a Git repository into an optimized store.
-- **No server to run** — publish facts as static files and query them in the browser via WebAssembly.
-- **Simple query language** — pattern matching, joins, variables and typed comparisons.
-- **LLM-friendly** — language models can discover available predicates and construct queries against structured facts.
-- **Reliable factual retrieval** — BeingDB returns explicit facts rather than asking a language model to infer them from retrieved text.
-- **No inference engine required** — BeingDB handles factual retrieval and joins; reasoning can remain with the consuming application or LLM.
-
-No schema-heavy knowledge graph or complex rule system is required. Your application or LLM handles reasoning; BeingDB provides reliable, joinable facts.
+- **Versioned like code**: facts are plain text in Git, and can be reviewed and changed like source code.
+- **Reliable answers**: BeingDB returns facts that are in the store, rather than asking a language model to infer them from text.
+- **No server to run**: publish the facts as static files, and the same engine queries them in the browser. Queries never leave the page.
+- **Simple query language**: pattern matching, joins, comparisons, text search and counting.
+- **Works well with language models**: a model can look up which predicates exist and how names are stored, and BeingDB checks its queries and repairs what it can prove. See [Using a language model](docs/api.md#using-a-language-model).
 
 ## Query facts
 
@@ -81,22 +77,6 @@ where
 order by count(Work) descending
 limit 5
 ```
-
-BeingDB performs the factual lookup and joins while the consuming application decides how to interpret or present the results.
-
-## Designed for LLMs
-
-BeingDB is intended to work particularly well as a structured factual component in an LLM or RAG stack.
-
-Instead of relying on semantic retrieval for every question, an LLM can query explicit relationships when the answer depends on known facts.
-
-For example, a system might use:
-
-- document search for descriptive or contextual information;
-- BeingDB for entities, relationships, dates and other structured facts;
-- the LLM for reasoning and natural-language responses.
-
-BeingDB exposes the available predicates so an LLM can discover the vocabulary before constructing queries. It can also resolve the names in a question to the exact values stored (tolerating misspellings and using any `label`/`alias` facts), and list everything known about one value, so a query uses real constants rather than guessed ones. See the [API reference](docs/api.md).
 
 ## Quick start
 
@@ -154,22 +134,18 @@ npm run bundle -- --data ../facts.browser.json --title "My facts" --out ../my-si
 
 and publish the `my-site/` folder. See [beingdb-wasm](https://github.com/beingdb/beingdb-wasm#publish-your-own-facts) for configuring the page and the JavaScript API.
 
-If your facts are in a GitHub repository, [beingdb-chatbot](https://github.com/beingdb/beingdb-chatbot#make-your-own-chatbot) can publish them on GitHub Pages at every push, as a chatbot and a query page, with nothing to install. The [REWIND interviews](https://github.com/beingdb/beingdb-rewind-interviews) repository does exactly that.
-
-## Example
-
-The [REWIND interviews](https://github.com/beingdb/beingdb-rewind-interviews) repository is a complete example: 1,778 facts in `predicates/`, published as [a chatbot](https://beingdb.github.io/beingdb-rewind-interviews/) and [a site you can query](https://beingdb.github.io/beingdb-rewind-interviews/explorer/). The [BeingDB tutorial](https://beingdb.github.io/beingdb-wasm/tutorial/) is built on it.
+If your facts are in a GitHub repository, [beingdb-chatbot](https://github.com/beingdb/beingdb-chatbot#make-your-own-chatbot) does all of this at every push, and publishes a chatbot as well.
 
 ## Documentation
 
-More detailed documentation is available in the `docs` directory:
+To learn the query language, start with the [interactive tutorial](https://beingdb.github.io/beingdb-wasm/tutorial/), which needs nothing installed.
 
 - [Installation](docs/installation.md)
-- [Getting Started](docs/getting-started.md)
-- [Tutorial: Querying the REWIND Interviews](docs/tutorial.md)
-- [Query Language](docs/query-language.md)
-- [API Reference](docs/api.md)
-- [Internals](docs/internals.md)
+- [Getting Started](docs/getting-started.md): write your own facts, and compile and query them
+- [Command-line tutorial](docs/tutorial.md): a longer walk through the REWIND interviews in the REPL
+- [Query Language](docs/query-language.md): the full reference
+- [API Reference](docs/api.md): what queries return, for programs
+- [Internals](docs/internals.md): how BeingDB works
 
 ## License
 
