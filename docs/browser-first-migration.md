@@ -1,9 +1,9 @@
 # Browser-first migration
 
 Audit and plan for consolidating the BeingDB repositories around browser
-deployment. **Status: Stage 1 (audit) and Stage 2a (server removal) are done; Stage
-2b is next.** The audit sections describe the repositories as they were on the audit
-date. Update this document at the end of each stage.
+deployment. **Status: Stages 1 (audit), 2a (server removal) and 2b (browser API) are
+done; Stage 3 is next.** The audit sections describe the repositories as they were on
+the audit date. Update this document at the end of each stage.
 
 Audited on 2026-12-29:
 
@@ -316,8 +316,8 @@ and writes the export with a manifest that extends today's metadata file:
   "id": "rewind-interviews",
   "version": "1.0.0",
   "title": "REWIND interviews",
-  "license": "to be decided",
-  "attribution": "to be decided",
+  "license": "MIT",
+  "attribution": "Facts from interviews in the REWIND archive, https://rewind.ac.uk/",
   "export": {
     "file": "rewind.browser.json",
     "sha256": "...", "bytes": 630210,
@@ -398,7 +398,7 @@ renamed, so it needs no archiving.
 | One generic prompt replaces REWIND's wording and lowers accuracy | Five rule lines differ. Keep REWIND's examples word for word. The 42/66 run on the M6 is a rough guide to whether the new baseline has dropped |
 | Renaming beingdb-webllm changes its Pages address | Accepted: existing deployments and URLs need not be preserved. Update our own links in the same stage |
 | Removing the server weakens parity testing | Reference results must still come from the native engine over the native store. Before removal, check that the test program reproduces the current goldens |
-| Unclear licence for quotes and facts | Decide before the first dataset release |
+| MIT may not cover the interview quotes in REWIND's evidence files | Ask the REWIND archive. The quotes are not in the export, so chatbots and sites are unaffected |
 | Large schemas overflow a small model's context | Already tight at 114 predicates. The template's prompt-size warning carries over. Matters for Domesday, not for this migration |
 
 ## Sequence and acceptance criteria
@@ -436,7 +436,7 @@ release binary builds without Dream; nothing in beingdb or beingdb-wasm refers t
 
 ### Stage 2b: browser API (beingdb-wasm)
 
-**Done 2026-12-29**, to be released as beingdb-wasm v0.6.0, built from BeingDB
+**Done 2026-12-29**, released as beingdb-wasm v0.6.0, built from BeingDB
 v0.6.0. All 97 recorded responses and 93 tutorial checks pass unchanged through the
 new module, for both a fresh build and `prebuilt/`. A clean rebuild gives identical
 files. The release archive was installed in an empty project and queried REWIND from
@@ -539,8 +539,7 @@ All on 2026-12-29:
   chatbot repository.
 - **REWIND interviews is the only source of example predicates.** Domesday is
   future work.
-
-## Decisions needed
-
-1. **REWIND licence and attribution:** what terms apply to the facts and the
-   quotes? This blocks the first dataset release, not Stage 2.
+- **REWIND is MIT-licensed for now**, attributed to the REWIND archive. Its
+  repository now has a `LICENSE` file. Whether MIT can cover the interview quotes in
+  `metadata/evidence/` has not been checked with the archive. They are not in the
+  export.
