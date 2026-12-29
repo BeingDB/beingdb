@@ -19,7 +19,7 @@ The source is split into three Dune libraries along those lines:
 |---|---|---|---|
 | `beingdb_runtime` | `lib/runtime/` | `Value`, `Decimal`, `Calendar`, `Fact`, `Manifest`, lexer, the `find`/`where` parser and the internal core parser, AST, validation, connectivity, planner, `Query_engine`, `Query_environment`, DSL lowering, `Core_query`, explain, diagnostics, `Value_lookup` (resolve and about), `Runtime_store`, `Pack_layout`, `Memory_store` | `lwt`, `yojson`, `digestif` only |
 | `beingdb_pack_unix` | `lib/pack_unix/` | `Pack_backend`: the Irmin Pack Unix store, open/close, and the pack writer | runtime + `irmin-pack.unix`, `irmin.unix` |
-| `beingdb` | `lib/` | Git backend, source-fact parsing (`Parse_predicate`), compile/import/clone/pull, `Db`/`Model`/`Controller`, Dream API, REPL, CLI | everything |
+| `beingdb` | `lib/` | Git backend, source-fact parsing (`Parse_predicate`), compile/import/clone/pull, `Db`/`Model`/`Controller`, REPL, CLI | everything |
 
 The runtime storage boundary is `Runtime_store.S`: the six read-only
 operations the engine and environment need (`list_predicates`,
@@ -47,8 +47,8 @@ adapter so that the runtime can run in other environments. This
 repository contains only the native adapter; the browser/WebAssembly
 build lives in [beingdb-wasm](https://github.com/beingdb/beingdb-wasm),
 which compiles this runtime unchanged with `wasm_of_ocaml` and supplies
-its own `READER`. Server-only concerns remain outside the runtime: the query timeout (`Lwt_unix.with_timeout`
-in `Controller`), Dream, and the CLI.
+its own `READER`. The query timeout (`Lwt_unix.with_timeout` in
+`Controller`) and the CLI remain outside the runtime.
 
 ## 1. The typed value model
 
@@ -331,8 +331,8 @@ See [query-language.md](query-language.md) for the user-facing syntax
 and semantics. The only public query language is the `find`/`where`
 language (section 6). It is lowered to the *core* form described here:
 a flat list of predicate patterns and comparisons (`Query_ast.query`).
-The core form is an internal representation only; `POST /query` rejects
-`"language": "core"` with `unsupported_language`. In summary:
+The core form is an internal representation only; `Controller.run_query` rejects
+`~language:"core"` with `unsupported_language`. In summary:
 
 - `lib/runtime/query_ast.ml` defines the structured AST (`term`, `clause`,
   `comparison_operator`) produced by `lib/runtime/query_parser.ml`; comparisons
@@ -371,8 +371,8 @@ The core form is an internal representation only; `POST /query` rejects
   `title(Work, "Smith, Jones and Brown")` parse as a single two-argument
   pattern rather than being split on the embedded comma.
   `Query_parser.parse_query_result : string -> (query, string) result`
-  is its entry point. Client queries never go through it: the REST API,
-  the REPL and query files all parse with `Dsl_parser` (section 6),
+  is its entry point. Client queries never go through it: the REPL,
+  query files and the browser all parse with `Dsl_parser` (section 6),
   which shares `Lexer` and `Clause_parser` for each `where` line.
 - `lib/runtime/query_planner.ml` is pure (it never touches the store): it
   collects every `Compare`/`Between` clause that constrains a variable
@@ -424,8 +424,8 @@ The core form is an internal representation only; `POST /query` rejects
     nationality: full_scan
   ```
 
-  It is available both internally (to tests) and via `POST /query` with
-  `"action": "explain"` (as `planText` -- see section 6 and
+  It is available both internally (to tests) and through the `explain`
+  action (as `planText` -- see section 6 and
   [query-language.md](query-language.md)).
 
 ## 6. Expressive query language and query environment
@@ -460,7 +460,7 @@ Pipeline, module by module:
   optional declared `role`/`semantic_type`; each predicate carries an
   optional declared `description`. `Query_environment.to_json` /
   `predicate_to_json` are the single serialisation of this metadata
-  (`GET /predicates?detailed=true`). Includes a fingerprint:
+  (the browser's `predicates()`). Includes a fingerprint:
   `"sha256:" ^ Digestif.SHA256.to_hex (Digestif.SHA256.digest_string
   canonical)` over sorted predicate names, arities, observed argument
   types, any declared roles/semantic types/descriptions (appended only
@@ -492,7 +492,7 @@ Pipeline, module by module:
   connectivity recursively (each `either`/`or` branch independently).
   Used by `Dsl_lower.lower` (for the structured `disconnected_query`
   error) and by `Query_validation.validate_query`, a check on a core
-  `Query_ast.query` that is no longer on the HTTP or REPL path. Self-joins and multi-hop chains sharing a
+  `Query_ast.query` that is no longer on the REPL or browser path. Self-joins and multi-hop chains sharing a
   variable (`parent(A, B), parent(B, C)`) are always connected and never
   rejected.
 - `lib/runtime/dsl_lower.ml` -- validates a `Surface_ast.surface_query` against
@@ -517,10 +517,10 @@ Pipeline, module by module:
   deferred to `Query_engine`'s runtime type-checked comparison
   evaluator, exactly as cross-variable comparisons already are.
 - `lib/runtime/validation_error.ml` -- the structured error/warning type shared
-  by validation failures, with `to_json`/`warning_to_json` for the HTTP
-  and REPL surfaces. JSON field names are camelCase (`leftType`,
+  by validation failures, with `to_json`/`warning_to_json` for the REPL
+  and browser. JSON field names are camelCase (`leftType`,
   `rightType`, `argumentPosition`, `expectedTypes`, `receivedType`) to
-  match the rest of the normalized `/query` response envelope; the
+  match the rest of the normalized response envelope; the
   `code` *value* itself stays a stable snake_case string.
 - `lib/runtime/explain_plan.ml` -- builds the structured, machine-readable
   `plan` array for `action: "explain"`: the planner's steps (recursively
@@ -561,40 +561,36 @@ Pipeline, module by module:
   or `invalid_aggregate`.
 - `lib/controller.ml`'s `run_query` is the single dispatch point for
   all four actions (`execute`/`validate`/`explain`/`diagnose`), used
-  identically by `Api.ml` (`POST /query`), `Cli_repl.ml` (the REPL's
-  query commands) and `Repl_support` (query files) -- no surface
-  re-implements any part of this pipeline, and all build the query
-  environment via the same `Query_environment.load_or_build`. It accepts
+  by `Cli_repl.ml` (the REPL's query commands) and `Repl_support` (query
+  files), which build the query environment via the same
+  `Query_environment.load_or_build`. (beingdb-wasm's `Session` produces the
+  same JSON in the browser, and is tested against it.) It accepts
   only the `find`/`where` language: `language` defaults to `"dsl"`,
   `"core"` is a `Failure` with code `unsupported_language`, any other
   value `unknown_language`, and an unknown action `unknown_action`.
-  `Api.ml` additionally rejects request-level `offset`/`limit` JSON
-  fields (`unsupported_parameter`) before calling `run_query`; paging
-  is only `limit`/`offset` in the query text. `run_query`'s result type
+  Paging is only `limit`/`offset` in the query text. `run_query`'s result type
   distinguishes *query-invalid* (`Invalid` -- a `{"valid": false,
   "errors": [...], "language", "languageVersion",
-  "environmentFingerprint"}` envelope) from a genuine *request/runtime*
-  `Failure { code; message }` (malformed request, timeout, internal
-  error, or a bad `language`/`action` parameter) -- `Api.ml` renders
-  the latter as `{"error": {"code": ..., "message": ...}}`, never a bare
-  string.
+  "environmentFingerprint"}` envelope) from a genuine
+  `Failure { code; message }` (timeout, internal
+  error, or a bad `language`/`action` parameter).
+- `test/native_responses.ml` exposes the same functions as JSON on
+  stdin/stdout, uninstalled, so beingdb-wasm can record native results to
+  compare the browser runtime with.
 - `Controller.execute_dsl` runs `execute`: it lowers the query, runs
   the lowered core query through `Model.execute_query` (under the query
   timeout), and applies `Core_query.apply` *without* offset/limit, so
   the full projected result is materialised and `total` is exact. It
   then takes the page (`offset`, and the smaller of the query's `limit`
-  and the server's `max_results`), and sets `count`, `hasMore` (more
+  and the caller's `max_results`), and sets `count`, `hasMore` (more
   rows after this page) and `truncated` (`max_results`, not the query's
   `limit`, cut the result; adds a `results_truncated` warning). An empty
   first page also gets the `diagnose` fields
   (`Db.Diagnostics.empty_result_fields`). The streaming executor
-  (`Model.execute_query_streaming`) is not used by the HTTP or REPL
-  path. `Success` responses carry
+  (`Model.execute_query_streaming`) is not used by the REPL. `Success` responses carry
   `language`/`languageVersion`/`environmentFingerprint` (via
   `Controller.with_environment_fields`), matching the fields on
-  `validate`/`explain`'s envelope -- so a client can learn the
-  dataset's schema fingerprint from any query response, not just
-  `/predicates` or the validate/explain actions.
+  `validate`/`explain`'s envelope.
 - Safety: `Query_engine.execute` returns `Error`
   (`Query_validation.result_too_large_message`) once a query matches
   more than `max_intermediate_results` rows, and `execute_streaming` does
@@ -629,9 +625,6 @@ Pipeline, module by module:
   diagnostic carries `containsMatches` and a `containsClause` named after
   the argument's declared role (`Value` if undeclared): a hint, never a
   repair.
-  `Api.with_query_slot` applies `max_concurrent_queries` to `POST /query`
-  and both `GET` reads; `Api.router` is the route table shared by
-  `Api.serve` and the tests.
 
 ## 7. Schema inference and predicate declarations
 
@@ -646,7 +639,7 @@ computes, purely from the compiled facts for one predicate (during
   ordered types) min/max canonical values.
 
 The manifest is stored as JSON at `/meta/<predicate>` and is used both
-for predicate introspection (`GET /predicates`) and, at query time, to
+for schema introspection and, at query time, to
 decide which type branches a range scan must additionally consider (see
 ["Range lookup"](#33-range-lookup-and-its-documented-limitation)) so
 that genuine type mismatches within an ordered family are detected

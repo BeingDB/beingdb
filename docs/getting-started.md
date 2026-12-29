@@ -108,77 +108,27 @@ Total facts: 45147
 
 The pack store is read-only and immutable, optimized for fast queries.
 
-### 4. Start the Server
+### 4. Query Your Facts
 
-Run the query server pointing at your pack store:
-
-```bash
-# Default settings (port 8080, max results 1000)
-beingdb serve --pack ./pack_store
-
-# Custom settings
-beingdb serve --pack ./pack_store --port 8080 --max-results 5000
-```
-
-**Server options:**
-- `--pack` - Path to pack store directory (default: `./pack_store`)
-- `--port` - HTTP port (default: 8080)
-- `--max-results` - Maximum results per query, a hard limit (default: 1000); overrides the config file's `max_results` if given
-- `--config` - Path to a JSON config file with safety limits guarding against expensive/malicious queries (`max_results`, `query_timeout`, `max_intermediate_results`, `max_query_length`, `max_concurrent_queries`, `max_diagnostic_facts`, `max_scanned_facts`); see [API Reference](api.md#safety-limits)
-
-Server starts with:
-```
-BeingDB Server
-Pack store: ./pack_store
-Starting API server on port 8080
-Max results per query: 1000
-Query timeout: 5.0s
-Max intermediate results: 10000
-Max query length: 20000 bytes
-Max concurrent queries: 20
-Max diagnostic facts: 50000
-Max scanned facts: 1000000
-Running at http://localhost:8080
-```
-
-### 5. Query Your Facts
-
-**List available predicates:**
-```bash
-curl http://localhost:8080/predicates
-```
-
-Response:
-```json
-{
-  "predicates": [
-    {"name": "created", "arity": 2},
-    {"name": "shown_in", "arity": 2},
-    {"name": "held_at", "arity": 2},
-    {"name": "year_created", "arity": 2},
-    {"name": "condition_rating", "arity": 2}
-  ]
-}
-```
-
-**Get all facts for a predicate:**
-```bash
-curl http://localhost:8080/query/created
-```
-
-**Pattern matching query:**
-
-Queries use the `find`/`where` language: `find` names the variables to
-return, and each line after `where` is a pattern or comparison. In JSON,
-line breaks are written `\n`:
+Open the pack store in the REPL:
 
 ```bash
-curl -X POST http://localhost:8080/query \
-  -H "Content-Type: application/json" \
-  -d '{"query": "find Artist, Work\nwhere\n  created(Artist, Work)"}'
+beingdb repl --pack ./pack_store
 ```
 
-Response:
+List the predicates with `:predicates`, then type a query and finish it
+with a blank line. Queries use the `find`/`where` language: `find` names
+the variables to return, and each line after `where` is a pattern or
+comparison:
+
+```
+beingdb> find Artist, Work
+...> where
+...>   created(Artist, Work)
+...>
+```
+
+Result:
 ```json
 {
   "variables": ["Artist", "Work"],
@@ -201,21 +151,28 @@ Response:
 Each value is a typed object (`{"type": ..., "value": ...}`); see
 [query-language.md](query-language.md#json-result-format).
 
-**Join query:**
-```bash
-curl -X POST http://localhost:8080/query \
-  -H "Content-Type: application/json" \
-  -d '{"query": "find Artist, Work, Exhibition\nwhere\n  created(Artist, Work)\n  shown_in(Work, Exhibition)"}'
+Patterns that share a variable are joined:
+```
+find Artist, Work, Exhibition
+where
+  created(Artist, Work)
+  shown_in(Work, Exhibition)
 ```
 
-**Paginated query** (`limit`/`offset` go at the end of the query text;
-the response's `total` and `hasMore` tell you whether there are more
-pages):
-```bash
-curl -X POST http://localhost:8080/query \
-  -H "Content-Type: application/json" \
-  -d '{"query": "find Artist, Work\nwhere\n  created(Artist, Work)\norder by Work\nlimit 10\noffset 0"}'
+To page through a longer result, end the query with `limit` and `offset`;
+the result's `total` and `hasMore` tell you whether there are more pages:
 ```
+find Artist, Work
+where
+  created(Artist, Work)
+order by Work
+limit 10
+offset 0
+```
+
+See [Interactive REPL](#interactive-repl) for the other commands, and
+[Publish in the Browser](#publish-in-the-browser) to query the facts from a web
+page.
 
 ## Creating Your Own Facts Repository
 
@@ -254,8 +211,8 @@ lives_in(carol, berlin).
 ```
 
 Optionally, say what a predicate means with a `%!` declaration: name its
-arguments and/or add a plain-English description. Both are optional, and
-clients see them through `GET /predicates?detailed=true` (see
+arguments and/or add a plain-English description. Both are optional.
+The REPL's `:describe` shows them, and so does the browser's schema (see
 [Predicate declarations](query-language.md#predicate-declarations-optional)):
 
 **predicates/knows.pl:**
@@ -281,14 +238,15 @@ git push -u origin main
 ```bash
 beingdb clone https://github.com/your-org/my-facts.git --git ./git_store
 beingdb compile --git ./git_store --pack ./pack_store
-beingdb serve --pack ./pack_store
+beingdb repl --pack ./pack_store
 ```
 
 Query:
-```bash
-curl -X POST http://localhost:8080/query \
-  -H "Content-Type: application/json" \
-  -d '{"query": "find P, City\nwhere\n  person(P)\n  lives_in(P, City)"}'
+```
+find P, City
+where
+  person(P)
+  lives_in(P, City)
 ```
 
 ## Update Workflow
@@ -299,23 +257,16 @@ When facts change in your Git repository:
 # 1. Pull latest changes
 beingdb pull https://github.com/your-org/your-facts.git --git ./git_store
 
-# 2. Recompile pack store
-beingdb compile --git ./git_store --pack ./pack_store_new
-
-# 3. Stop server, swap pack, restart
-pkill -f "beingdb serve"
-mv pack_store pack_store_old
-mv pack_store_new pack_store
-beingdb serve --pack ./pack_store &
-
-# 4. Verify
-curl http://localhost:8080/predicates
+# 2. Recompile the pack store (close the REPL first)
+beingdb compile --git ./git_store --pack ./pack_store
 ```
+
+If the facts are published in the browser, export and publish them again too.
 
 ## Publish in the Browser
 
-Instead of (or as well as) running a server, export the compiled store and
-publish it as a static website that queries it in the browser:
+Export the compiled store and publish it as a static website that queries it in
+the browser:
 
 ```bash
 beingdb export --pack ./pack_store -o facts.browser.json
@@ -334,7 +285,7 @@ After the facts change, recompile, export and publish again.
 `beingdb repl` opens a
 compiled pack store and reads `find`/`where` queries from the terminal,
 printing typed JSON results -- useful for exploring a store or trying
-out queries without an HTTP server:
+out queries:
 
 ```bash
 beingdb repl --pack ./pack_store
@@ -371,8 +322,8 @@ A line starting with `:` is a REPL command rather than a query:
 |---|---|
 | `:predicates` | List predicates and their arities |
 | `:describe <predicate>` | Show a predicate's argument types, fact count, examples, and any declared roles and description |
-| `:resolve <text>` | Find the stored values a text mentions, as [`GET /resolve`](api.md#resolve-values-mentioned-in-text) |
-| `:about <value>` | Show every fact a value occurs in, as [`GET /about`](api.md#everything-about-a-value), e.g. `:about judith_goddard` |
+| `:resolve <text>` | [Find the stored values a text mentions](api.md#resolve-values-mentioned-in-text) |
+| `:about <value>` | [Show every fact a value occurs in](api.md#everything-about-a-value), e.g. `:about judith_goddard` |
 | `:environment` | Show predicate count, fingerprint and language version |
 | `:explain` | Enter a query (blank line to finish) and show its plan without executing it; `:explain find ...` also works, with the rest of the query on the following lines |
 | `:validate` | Enter a query (blank line to finish) and validate it without executing |

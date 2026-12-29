@@ -232,9 +232,7 @@ let test_fact_encode_decode_roundtrip () =
    including newlines, is skipped by the tokenizer, so a query's
    formatting (single line, one clause per line, or arguments spread
    across several lines) never changes its meaning -- only commas
-   separate clauses/arguments. This is the same parser used by the REST
-   API, the REPL, and the CLI, so no consumer needs to normalize
-   newlines. *)
+   separate clauses/arguments. *)
 
 let parse_query_ok s =
   match Query_parser.parse_query_result s with Ok q -> q | Error e -> Alcotest.failf "parse error: %s (%s)" e s

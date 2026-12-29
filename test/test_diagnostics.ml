@@ -319,7 +319,7 @@ let test_validation_unchanged () =
   Alcotest.(check string) "syntax" "syntax_error" U.(r |> member "errors" |> index 0 |> member "code" |> to_string);
   Alcotest.(check (list string)) "no diagnostics" [] (codes r)
 
-(* The exact JSON shape is an API: clients (WASM, MCP, WebLLM) parse it. *)
+(* The exact JSON shape is an API: clients (WASM, WebLLM) parse it. *)
 let test_json_stability () =
   let r = report "find Work\nwhere\n  created_by(artist_1, Work)\n" in
   Alcotest.(check string) "json"

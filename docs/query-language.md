@@ -11,7 +11,7 @@ where
   shown_in(Work, Exhibition)
 ```
 
-The same language is used by `POST /query`, the REPL and query files.
+The same language is used by the REPL, query files and the browser.
 On top of patterns, joins and typed comparisons it has `optional`,
 `either`/`or`, `not`, `order by`, `limit`, `offset` and `distinct`, and
 every query is validated against the compiled data before it runs
@@ -123,8 +123,8 @@ Rules:
 the predicate. A declaration that cannot be parsed, names a different
 predicate, repeats an earlier one, or declares a different number of
 arguments from the facts is reported as a warning and ignored. It never
-fails the compile. Declarations are returned by
-[predicate introspection](#predicate-introspection-get-predicatesdetailedtrue).
+fails the compile. Declarations are returned with the
+[schema](api.md#schema).
 
 ### Naming values: `label` and `alias`
 
@@ -142,10 +142,10 @@ alias(exeter, "Execestre").
 
 `Name` is a string (optionally language-tagged) or an atom; a value may
 have several of each. They are ordinary facts, so queries can use them
-(`label(P, Name), Name contains "mortain"`). In addition, the
-[`GET /resolve`](api.md#resolve-values-mentioned-in-text) lookup matches
+(`label(P, Name), Name contains "mortain"`). In addition,
+[resolving names](api.md#resolve-values-mentioned-in-text) matches
 text against labels and aliases as well as a value's own text, and
-[`GET /about`](api.md#everything-about-a-value) reports them as the
+[everything about a value](api.md#everything-about-a-value) reports them as the
 value's `label` and `aliases`. Clients can show a label instead of an
 atom's underscored text. Only a two-argument `label` or `alias` predicate
 is treated this way.
@@ -255,14 +255,6 @@ Layout rules:
 
 - Year literals need the `@` prefix (`@1972`). A bare `1972` is an
   integer, not a year.
-
-Over HTTP the query is a JSON string, so line breaks are written `\n`:
-
-```bash
-curl -X POST http://localhost:8080/query \
-  -H 'Content-Type: application/json' \
-  -d '{"query": "find Artist, Work\nwhere\n  created(Artist, Work)\n  shown_in(Work, Exhibition)"}'
-```
 
 Malformed input (a missing `where`, unmatched parentheses, an
 incomplete comparison, a bad `limit` value, ...) is rejected with a
@@ -598,7 +590,7 @@ sorted binary search).
 
 The order of `where` lines does not matter: the planner picks the most
 constrained pattern first. Use the `explain` action (see
-[HTTP](#http-post-query)) to see the plan without running the query.
+[Explain](#explain)) to see the plan without running the query.
 
 ## Pagination
 
@@ -614,22 +606,13 @@ limit 10
 offset 20
 ```
 
-```bash
-curl -X POST http://localhost:8080/query \
-  -H 'Content-Type: application/json' \
-  -d '{"query": "find Artist, Work\nwhere\n  created(Artist, Work)\norder by Work\nlimit 10\noffset 20"}'
-```
+Every result carries:
 
-Request-level `"offset"` and `"limit"` JSON fields are not accepted
-(`unsupported_parameter`, HTTP 400).
-
-Every `execute` response carries:
-
-- `count` -- rows in this response;
+- `count` -- rows in this result;
 - `total` -- rows the whole query matches (after `distinct`),
-  independent of `limit`, `offset` and the server's `max_results` cap;
+  independent of `limit`, `offset` and the row cap;
 - `hasMore` -- `true` when more matching rows exist after this page;
-- `truncated` -- `true` when the server's `max_results` cap, rather than
+- `truncated` -- `true` when the row cap, rather than
   the query's own `limit`, cut the result. A `results_truncated`
   warning is added then, so a client never mistakes a capped result for
   the complete answer.
@@ -647,38 +630,30 @@ Every `execute` response carries:
 }
 ```
 
-Without a `limit`, a query returns up to `max_results` rows (1000 by
-default). Add `order by` when paging so pages are stable. BeingDB
+Without a `limit`, a query returns up to 1000 rows (in the REPL, change
+this with `:limit <n>`). Add `order by` when paging so pages are stable. BeingDB
 computes the whole projected result to report `total` and then returns
 the requested page, so paging through a large result does not make each
 page cheaper to compute; add constraints to narrow the query instead.
 
 ## Query protections
 
-Built-in safety limits prevent runaway or malicious queries, all
-configurable per-server without recompiling (see
-[Safety limits](api.md#safety-limits) for the config file and defaults):
+Built-in limits stop runaway queries (see
+[Safety limits](api.md#safety-limits) for the full list):
 
-- **Timeout:** 5 seconds maximum execution time by default, for
-  `execute` and `diagnose` alike.
-- **Matching rows:** a query may match at most 10,000 rows by default
+- **Timeout:** in the REPL, 5 seconds to run or diagnose a query.
+- **Matching rows:** a query may match at most 10,000 rows
   (`max_intermediate_results`); one that matches more fails with
   `result_too_large` instead of returning a partial result.
-- **Facts read:** a query may read at most 1,000,000 facts by default
+- **Facts read:** a query may read at most 1,000,000 facts
   (`max_scanned_facts`, counting every candidate fact its patterns
   fetch, across joins); one that reads more fails with
   `scan_limit_exceeded`, however few rows it matches.
 - **Diagnostics budget:** data-aware checks that read a whole predicate
   skip predicates with more than 50,000 facts (`max_diagnostic_facts`)
   and say so with an info-level `check_skipped` diagnostic.
-- **Result limit:** 1000 by default, via `--max-results` or the config
-  file's `max_results`.
-- **Query length:** 20,000 bytes by default; longer raw query strings
-  are rejected (`query_too_long`, HTTP 413) before parsing.
-- **Concurrency:** 20 simultaneously in-flight requests by default
-  (queries and the `GET /predicates`, `GET /query/:predicate`, `GET /resolve`
-  and `GET /about` reads);
-  further requests get `server_busy` (HTTP 429) until one finishes.
+- **Query length:** a query longer than 20,000 bytes is rejected
+  (`query_too_long`) before parsing.
 - **Connectivity:** a query's predicate patterns must form a single
   connected component -- every pattern must be reachable from every
   other one through a shared variable, a shared constant, or a
@@ -918,7 +893,7 @@ values).
 The `diagnose` action goes further and checks the query against the
 data itself (constants that occur nowhere, joins that can never match,
 comparisons no value satisfies, ...); see
-[API: Diagnose](api.md#diagnose-dsl).
+[Diagnose](api.md#diagnose-dsl).
 
 ## JSON result format
 
@@ -949,86 +924,13 @@ always JSON strings, to avoid precision loss:
 }
 ```
 
-## HTTP: `POST /query`
+See the [API reference](api.md#execute-a-query) for every field, what an
+empty result adds, and the [error shapes](api.md#error-response-shapes).
 
-The request body is a JSON object:
+## Explain
 
-- `"query"` (required): the `find`/`where` query text.
-- `"action"` (optional): `"execute"` (default), `"validate"` (check
-  without running), `"explain"` (show the structured plan without
-  running), or `"diagnose"` (validation plus data-aware diagnostics and
-  proven repairs, without running; see
-  [API: Diagnose](api.md#diagnose-dsl)).
-- `"language"` (optional): may be omitted; the only accepted value is
-  `"dsl"`.
-
-```bash
-curl -X POST http://localhost:8080/query \
-  -H 'Content-Type: application/json' \
-  -d '{"query": "find Artist, Work\nwhere\n  artist(Artist)\n  created(Artist, Work)\nlimit 10"}'
-```
-
-A successful `execute` response carries the rows, the paging fields
-described under [Pagination](#pagination), any advisory `warnings`, and
-`language`/`languageVersion`/`environmentFingerprint` -- so a client can
-cache schema knowledge purely from ordinary query responses, without a
-separate `/predicates` round trip:
-
-```json
-{
-  "variables": ["Artist", "Work"],
-  "results": [
-    { "Artist": { "type": "atom", "value": "tina_keane" }, "Work": { "type": "atom", "value": "she" } }
-  ],
-  "count": 1,
-  "total": 1,
-  "hasMore": false,
-  "truncated": false,
-  "warnings": [],
-  "language": "dsl",
-  "languageVersion": "beingdb-dsl/1",
-  "environmentFingerprint": "sha256:..."
-}
-```
-
-When the first page of an `execute` is empty, the response also carries
-the [`diagnose`](api.md#diagnose-dsl) action's `diagnostics`,
-`provablyEmpty` and any proven `repair` (between `warnings` and
-`language`), explaining the empty result (for example a misspelled
-constant, or `Y > @2090` when no year there is that late) without a
-second request. Non-empty results carry none of these fields.
-
-**Two distinct error families** (see also [API Reference](api.md#error-response-shapes)):
-
-- **Query-invalid** (the request was well-formed, but the query itself
-  is invalid) -- for `validate`/`explain`, or `execute` on an invalid
-  query, HTTP 400 with `"valid": false` and the structured error list
-  directly as the response body:
-
-  ```json
-  {
-    "valid": false,
-    "errors": [
-      { "code": "unknown_predicate", "message": "Unknown predicate 'artst'; did you mean: artist?", "line": 2, "column": 3, "predicate": "artst", "suggestions": ["artist"] }
-    ],
-    "warnings": [],
-    "language": "dsl",
-    "languageVersion": "beingdb-dsl/1",
-    "environmentFingerprint": "sha256:..."
-  }
-  ```
-
-- **Request/runtime failure** (malformed JSON, timeout, an internal
-  error, a bad `language`/`action` value, or request-level
-  `offset`/`limit` fields) -- always
-  `{"error": {"code": ..., "message": ...}}`, an object, never a bare
-  string:
-
-  ```json
-  { "error": { "code": "malformed_request", "message": "The request body is not valid JSON." } }
-  ```
-
-`action: "explain"` returns both a structured `plan` (a list of typed
+Explaining a query (`:explain` in the REPL, `explain(dsl)` in JavaScript)
+returns both a structured `plan` (a list of typed
 operation objects: `predicate_scan`, `exact_index_lookup`,
 `range_index_lookup`, `join`, `optional_join`, `union`, `not_exists`,
 `filter`, `project`, `distinct`, `sort`, `offset`, `limit`) and a
@@ -1060,54 +962,6 @@ strings), without executing the query:
 
 The plan is deterministic, typed, and independent of Irmin/Pack
 filesystem details -- no storage paths appear in it.
-
-## Predicate introspection: `GET /predicates?detailed=true`
-
-Returns each predicate's argument type signature, fact count, a few
-bounded examples and any [declared](#predicate-declarations-optional)
-roles, semantic types and description, plus the query environment's
-fingerprint:
-
-```bash
-curl 'http://localhost:8080/predicates?detailed=true&q=creat'
-```
-
-```json
-{
-  "predicates": [
-    {
-      "name": "created_by",
-      "arity": 2,
-      "count": 3,
-      "description": "Relates a work to the person who created it.",
-      "arguments": [
-        { "position": 0, "types": ["atom"], "role": "Work", "semanticType": "work" },
-        { "position": 1, "types": ["atom"], "role": "Creator", "semanticType": "person" }
-      ],
-      "examples": [[{ "type": "atom", "value": "she" }, { "type": "atom", "value": "tina_keane" }]]
-    }
-  ],
-  "environmentFingerprint": "sha256:3a1f...c9",
-  "languageVersion": "beingdb-dsl/1"
-}
-```
-
-`types`, `count` and `examples` are always inferred from the facts.
-`description`, `role` and `semanticType` appear only when declared;
-undeclared predicates have exactly the fields they had before
-declarations existed.
-
-`q` filters by case-insensitive substring match on the predicate name;
-`names` filters to an exact comma-separated set of names. The
-fingerprint (SHA-256 of a canonical, sort-order-independent encoding of
-every predicate's name, arity, observed argument types and any declared
-roles, semantic types and description, plus the query-language
-version) changes whenever any of those change --
-useful for cache invalidation in LLM prompts built from this
-introspection data. It is exposed consistently, under the same
-`environmentFingerprint` key, in `/predicates`, REPL startup, and every
-`POST /query` response -- `execute`, `validate`, `explain` and
-`diagnose` alike.
 
 ## REPL
 
@@ -1204,12 +1058,6 @@ where
   Date < @2023-01-01T00:00:00Z
 ```
 
-```bash
-curl -X POST http://localhost:8080/query \
-  -H 'Content-Type: application/json' \
-  -d '{"query": "find Capture, Date\nwhere\n  captured_at(Capture, Date)\n  Date >= @2022-01-01T00:00:00Z\n  Date < @2023-01-01T00:00:00Z"}'
-```
-
 ```json
 {
   "variables": ["Capture", "Date"],
@@ -1250,7 +1098,6 @@ curl -X POST http://localhost:8080/query \
   Internally, BeingDB lowers each `find`/`where` query to a core
   pattern form (the patterns and comparisons shown in `explain`'s
   `normalizedCoreQuery`) that the planner and executor run. That core
-  form is not a public query language: `"language": "core"` is rejected
-  with `unsupported_language`.
+  form is not a public query language.
 - [API Reference](api.md)
 - [Installation Guide](installation.md)

@@ -20,7 +20,7 @@ The release's `SHA256SUMS` file lists each archive's checksum.
 ```bash
 # Install OCaml and opam
 sudo apt-get update
-sudo apt-get install -y opam libgmp-dev libev-dev libssl-dev pkg-config
+sudo apt-get install -y opam libgmp-dev libffi-dev pkg-config
 
 # Initialize opam (if not already done)
 opam init -y
@@ -44,7 +44,7 @@ dune install
 
 ```bash
 # Install dependencies via Homebrew
-brew install opam gmp libev openssl pkg-config
+brew install opam gmp libffi pkg-config
 
 # Then follow the same opam/dune steps as Linux above
 opam init -y
@@ -70,12 +70,11 @@ Installation provides the `beingdb` command:
 - `beingdb pull` - Pull updates from remote Git
 - `beingdb import` - Import local predicate files (dev/testing)
 - `beingdb compile` - Compile the Git store into a pack store
-- `beingdb serve` - Start the HTTP query server
 - `beingdb repl` - Interactive query REPL against a pack store
 - `beingdb export` - Export a pack store for querying in a web browser ([beingdb-wasm](https://github.com/beingdb/beingdb-wasm))
 
 A build from source also installs each command as a separate program
-(`beingdb-clone`, `beingdb-compile`, `beingdb-serve`, ...); the prebuilt
+(`beingdb-clone`, `beingdb-compile`, `beingdb-repl`, ...); the prebuilt
 binary has only `beingdb`. `beingdb COMMAND --help` describes each command's
 options.
 
@@ -85,7 +84,7 @@ options.
 - Make sure you've run `eval $(opam env)` after installing opam
 
 **Build fails with missing dependencies:**
-- Ensure all system dependencies are installed: `libgmp-dev libev-dev libssl-dev pkg-config`
+- Ensure all system dependencies are installed: `libgmp-dev libffi-dev pkg-config`
 
 **Permission errors during install:**
 - Use `dune install --prefix ~/.local` to install to your home directory

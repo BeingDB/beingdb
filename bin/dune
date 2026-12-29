@@ -24,11 +24,6 @@
  (libraries beingdb cmdliner))
 
 (executable
- (name serve)
- (public_name beingdb-serve)
- (libraries beingdb cmdliner))
-
-(executable
  (name repl)
  (public_name beingdb-repl)
  (libraries beingdb cmdliner))

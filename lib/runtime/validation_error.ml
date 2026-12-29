@@ -2,10 +2,10 @@
     lowering a {!Surface_ast.surface_query} (or validating a core-language
     query) against a {!Query_environment}. Each carries enough structure
     to render both a human-readable message and a machine-readable JSON
-    shape for the [/query] "validate"/"explain" actions.
+    shape for the "validate"/"explain" actions.
 
     JSON field names follow camelCase (matching the rest of the
-    normalized [/query] response envelope: [environmentFingerprint],
+    normalized response envelope: [environmentFingerprint],
     [languageVersion], etc.); the [code] *value* itself is a stable
     snake_case string (e.g. ["comparison_type_mismatch"]). *)
 

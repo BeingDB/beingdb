@@ -41,9 +41,7 @@ module Make (Store : Runtime_store.S) : sig
   val build : ?examples:int -> Store.t -> t Lwt.t
 
   (** Load (or, currently, deterministically rebuild) the query
-      environment for a store. This is the single entry point the REPL and
-      the HTTP server both call, so they can never construct the
-      environment differently. *)
+      environment for a store: the single entry point for every caller. *)
   val load_or_build : ?examples:int -> Store.t -> t Lwt.t
 end
 
@@ -58,7 +56,7 @@ val known_names : t -> (string * int) list
     are omitted when undeclared. *)
 val predicate_to_json : predicate_signature -> Yojson.Safe.t
 
-(** The full introspection document ([GET /predicates?detailed=true]):
+(** The full introspection document:
     [predicates] ([predicates] defaults to every predicate in [t]),
     [environmentFingerprint] and [languageVersion]. *)
 val to_json : ?predicates:predicate_signature list -> t -> Yojson.Safe.t

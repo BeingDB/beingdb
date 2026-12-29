@@ -1,7 +1,7 @@
 (** BeingDB: Logic-based knowledge store with Git and Pack backends.
 
     Re-exports the portable runtime ({!Beingdb_runtime}), the native pack
-    adapter ({!Beingdb_pack_unix}) and the authoring/server/CLI modules
+    adapter ({!Beingdb_pack_unix}) and the authoring/CLI modules
     under one namespace. [Query_engine] and [Query_environment] are
     bound to the native {!Pack_backend} here for backward compatibility. *)
 
@@ -32,7 +32,6 @@ module Query_engine = struct
 end
 
 module Query_validation = Query_validation
-module Server_config = Server_config
 
 module Query_environment = struct
   include Query_environment
@@ -50,12 +49,10 @@ module Value_lookup = Value_lookup
 module Db = Db
 module Model = Model
 module Controller = Controller
-module Api = Api
 module Repl_support = Repl_support
 module Cli_clone = Cli_clone
 module Cli_pull = Cli_pull
 module Cli_import = Cli_import
 module Cli_compile = Cli_compile
-module Cli_serve = Cli_serve
 module Cli_repl = Cli_repl
 module Cli_export = Cli_export

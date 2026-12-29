@@ -4,9 +4,8 @@
     Internal validation helpers are hidden to maintain a clean public API.
 *)
 
-(** Configuration for query protection. Starts at sensible built-in
-    defaults; {!Server_config.apply} may override these once at process
-    startup from a server config file. *)
+(** Limits read by the query engine and controller. Mutable so tests can
+    lower them. *)
 module Config : sig
   (** Query timeout in seconds - abort queries that run too long *)
   val query_timeout : float ref

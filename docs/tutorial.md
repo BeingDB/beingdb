@@ -19,7 +19,7 @@ progressively richer questions:
 | [6. Advanced](#part-6-optional-alternatives-and-absence) | `optional`, `either`/`or`, `not` |
 | [7. Aggregation](#part-7-counting-ranking-and-paging) | `count`, `sum`, `avg`, `min`, `max`, ranking, `limit`/`offset` |
 | [8. Debugging](#part-8-when-things-go-wrong) | Validation, diagnostics and query plans |
-| [9. Beyond the REPL](#part-9-beyond-the-repl) | Query files, HTTP and updates |
+| [9. Beyond the REPL](#part-9-beyond-the-repl) | Query files, the browser and updates |
 | [10. Putting it together](#part-10-putting-it-together) | Capstone queries and exercises |
 
 **Prerequisites:** BeingDB is installed and `beingdb` is on your `PATH`
@@ -249,7 +249,7 @@ describe the result set:
 | `count` | Rows in this response |
 | `total` | Rows the query matches in total |
 | `hasMore` | More rows exist beyond this page |
-| `truncated` | A server/REPL row cap (not your query) cut the results |
+| `truncated` | A row cap (not your query) cut the results |
 | `warnings` | Advisory messages worth reading |
 
 There are 10 interviewed artists: `anna_ridley`, `david_critchley`,
@@ -1291,53 +1291,25 @@ Run them all from the REPL:
 :loadqueries rewind.query
 ```
 
-### 9.2 HTTP API
+### 9.2 In the browser
 
-Serve the same pack store over HTTP (quit the REPL first):
-
-```bash
-beingdb serve --pack ./rewind_pack --port 8080
-```
-
-In another terminal, list predicates with their declarations:
+The same archive can be queried in a web page, with the same engine. Try it on
+the [REWIND site](https://beingdb.github.io/beingdb-rewind-interviews/), or
+export your own copy as one file:
 
 ```bash
-curl 'http://localhost:8080/predicates?detailed=true&names=created_by,collaborated_with'
+beingdb export --pack ./rewind_pack -o rewind.browser.json
 ```
 
-Send a query. JSON strings need `\n` for line breaks:
-
-```bash
-curl -X POST http://localhost:8080/query \
-  -H 'Content-Type: application/json' \
-  -d '{"query": "find Work\nwhere\n  created_by(Work, kevin_atherton)\norder by Work"}'
-```
-
-To send a query file without hand-escaping, let `jq` build the JSON:
-
-```bash
-cat > tate.query <<'EOF'
-find Work, Artist
-where
-  exhibited_at(Work, tate)
-  created_by(Work, Artist)
-order by Work, Artist
-EOF
-
-jq -Rs '{query: .}' tate.query \
-  | curl -s -X POST http://localhost:8080/query \
-      -H 'Content-Type: application/json' --data-binary @-
-```
-
-Add `"action": "validate"`, `"diagnose"` or `"explain"` to the JSON body
-to get the same results as the REPL commands. Paging belongs in the
-query text (`limit`, `offset`), not in the JSON body. See the
-[API reference](api.md) for all endpoints and limits.
+[beingdb-wasm](https://github.com/beingdb/beingdb-wasm#publish-your-own-facts)
+turns that file into a static site, or lets your own page query it from
+JavaScript. Results have the same JSON as the REPL's; see the
+[API reference](api.md).
 
 ### 9.3 Updating the archive
 
-When the archive gains new interviews, pull and recompile (stop the
-server and REPL first):
+When the archive gains new interviews, pull and recompile (quit the
+REPL first):
 
 ```bash
 beingdb pull \
@@ -1534,8 +1506,7 @@ commissioned by both `bbc` and `late_show`.
 
 - [Query Language](query-language.md): the complete reference for the
   DSL, every literal type, and query limits.
-- [API Reference](api.md): HTTP endpoints, request options and server
-  configuration.
+- [API Reference](api.md): the JSON that queries return, and the limits.
 - [Getting Started](getting-started.md): building your own facts
   repository.
 - [beingdb-rewind-interviews](https://github.com/beingdb/beingdb-rewind-interviews):

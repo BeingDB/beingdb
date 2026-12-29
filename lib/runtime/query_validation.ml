@@ -4,12 +4,8 @@
     resource exhaustion from expensive or malicious queries.
 *)
 
-(** Configuration for query protection.
-
-    These start at sensible built-in defaults and may be overridden once,
-    at process startup, from a server config file (see {!Server_config});
-    everything else in this module reads through these refs so a single
-    {!Server_config.apply} call takes effect everywhere. *)
+(** Limits read by the query engine and controller. Mutable so tests can
+    lower them. *)
 module Config = struct
   (** Query timeout in seconds - abort queries that run too long *)
   let query_timeout = ref 5.0
