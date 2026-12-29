@@ -1,9 +1,9 @@
 # Browser-first migration
 
 Audit and plan for consolidating the BeingDB repositories around browser
-deployment. **Status: Stages 1 (audit), 2 (server removal and browser API) and 3
-(dataset contract) and 4 (one chatbot) are done; Stage 5 (evaluation) is built but not
-yet released.** The audit sections describe the repositories as they were on
+deployment. **Status: Stages 1 (audit), 2 (server removal and browser API), 3 (dataset
+contract), 4 (one chatbot) and 5 (evaluation) are done; Stage 6 (deployment and
+documentation) is built but not yet released.** The audit sections describe the repositories as they were on
 the audit date. Update this document at the end of each stage.
 
 Audited on 2026-12-29:
@@ -489,8 +489,9 @@ Differences from the plan:
 - The build refuses facts BeingDB cannot read. `beingdb compile` skips them and
   succeeds.
 
-Found in BeingDB, not fixed: `beingdb compile` files every fact under its file's
-name, so `other(x, y).` in `bad.pl` becomes `bad(x, y)` without a warning.
+Found in BeingDB: `beingdb compile` filed every fact under its file's name, so
+`other(x, y).` in `bad.pl` became `bad(x, y)` without a warning. From v0.6.1 it is an
+error that names the right file.
 
 REWIND's published site is still built by `build-site`. Stage 4 replaces it.
 
@@ -545,7 +546,7 @@ builds without neighbouring repositories.
 
 ### Stage 5: evaluation
 
-**Built 2026-12-29; not yet released.** The 66 current questions sit next to the
+**Done 2026-12-29**, released as beingdb-chatbot v0.2.0. The 66 current questions sit next to the
 pinned dataset and are the default for `check-eval` and the benchmark. The older sets
 are only in the Git history. Runs record the dataset and runtime from their manifests.
 
@@ -573,6 +574,18 @@ records every version it depends on; repeating it on the same machine gives the
 same answers.
 
 ### Stage 6: deployment and documentation
+
+**Built; not yet released.** It is planned as beingdb-chatbot v0.3.0, on BeingDB and
+beingdb-wasm v0.6.1.
+
+- **The chatbot's menu shows the versions** of the chatbot, BeingDB and the dataset,
+  with the dataset's commit.
+- **The README's guide is a complete small chatbot** in four files. A test copies the
+  files out of the README and builds them. Publishing from a new GitHub repository by
+  following the guide has not been tried yet.
+- **The README says what runs where**: the static site, the visitor's computer, the
+  downloads from other sites, and what works offline. It also lists what each project
+  is for.
 
 *Done when:* someone can go from an empty repository to a published chatbot
 without OCaml or a local install; the page shows application, runtime and

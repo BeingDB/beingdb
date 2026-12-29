@@ -415,6 +415,24 @@ let test_failed_compile_keeps_pack () =
   Alcotest.(check int) "person kept" 2 person_count;
   Alcotest.(check int) "knows kept" 1 knows_count
 
+let test_misplaced_facts_fail () =
+  let compile content =
+    let git_dir = temp_dir "git" and pack_dir = temp_dir "pack" in
+    let ok =
+      run
+        (let open Lwt.Syntax in
+         let* git = Git_backend.init git_dir in
+         let* () = Git_backend.write_predicate git "person.pl" content in
+         Cli_compile.run_compile git_dir pack_dir)
+    in
+    List.iter cleanup [ git_dir; pack_dir ];
+    ok
+  in
+  Alcotest.(check bool) "own facts compile" true (compile "person(alice).\n");
+  Alcotest.(check bool) "one fact for another predicate fails" false (compile "person(alice).\nplace(paris).\n");
+  Alcotest.(check bool) "only facts for another predicate fails" false (compile "persons(alice).\n");
+  Alcotest.(check bool) "a commented-out fact is fine" true (compile "% place(paris).\nperson(alice).\n")
+
 (* Compile [person.pl] into [parent/name] (via [paths], each a spelling of
    that destination); returns each run's success, the pack's person count
    and the entries left in [parent]. *)
@@ -508,6 +526,7 @@ let () =
           Alcotest.test_case "controller detailed JSON" `Quick test_controller_detailed;
           Alcotest.test_case "compile from Git" `Quick test_compile_from_git;
           Alcotest.test_case "failed compile keeps pack" `Quick test_failed_compile_keeps_pack;
+          Alcotest.test_case "misplaced facts fail" `Quick test_misplaced_facts_fail;
           Alcotest.test_case "publish touches only its own dirs" `Quick test_publish_touches_only_its_own_dirs;
           Alcotest.test_case "publish long pack name" `Quick test_publish_long_pack_name;
           Alcotest.test_case "publish rolls back" `Quick test_publish_rolls_back;

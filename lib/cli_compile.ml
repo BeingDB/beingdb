@@ -43,6 +43,7 @@ let prepare_predicate git_store predicate_name =
 
       (* Extract valid parsed facts *)
       let parsed_facts = List.filter_map (function `Invalid _ -> None | `Valid data -> Some data) parse_results in
+      let misplaced = List.filter (fun (parsed_pred, _, _) -> parsed_pred <> predicate_name) parsed_facts in
 
       (* If all facts are invalid, skip this predicate entirely *)
       if List.length parsed_facts = 0 && List.length facts > 0 then
@@ -51,6 +52,15 @@ let prepare_predicate git_store predicate_name =
       else if List.length parsed_facts = 0 then
         let* () = Lwt_io.printlf "✓ %s (0 facts)" predicate_name in
         Lwt.return (None, false)
+      else if misplaced <> [] then
+        let* () = Lwt_io.eprintlf "  ERROR: %d fact(s) for other predicates in the file for %s" (List.length misplaced) predicate_name in
+        let* () =
+          Lwt_list.iter_s
+            (fun (parsed_pred, _, fact) -> Lwt_io.eprintlf "    %s (belongs in %s.pl)" fact parsed_pred)
+            (List.filteri (fun i _ -> i < 5) misplaced)
+        in
+        let* () = Lwt_io.eprintlf "✗ %s (misplaced facts)" predicate_name in
+        Lwt.return (None, true)
       else
         (* Check arity consistency *)
         let arities = List.map (fun (_, args, _) -> List.length args) parsed_facts in

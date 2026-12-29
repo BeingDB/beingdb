@@ -23,7 +23,7 @@ your-facts-repo/
 - Use `.pl` extension for syntax highlighting and clarity (automatically stripped by BeingDB)
 - One predicate type per file (e.g., all `created(...)` facts in `created.pl`)
 - **Each predicate must have consistent arity** - mixing `created(a, b)` and `created(a, b, c)` in the same file will cause compile errors
-- File name becomes the predicate name (`created.pl` → `created` predicate)
+- File name becomes the predicate name (`created.pl` → `created` predicate). A fact for another predicate, such as `shown_in(she, tate).` in `created.pl`, is a compile error
 - Files without `.pl` extension work too (`created` file → `created` predicate)
 
 **Example `predicates/created.pl`:**
