@@ -3,8 +3,8 @@
 Audit and plan for consolidating the BeingDB repositories around browser
 deployment. **Status: Stages 1 (audit), 2 (server removal and browser API), 3 (dataset
 contract), 4 (one chatbot) and 5 (evaluation) are done; Stage 6 (deployment and
-documentation) is built but not yet released.** The audit sections describe the repositories as they were on
-the audit date. Update this document at the end of each stage.
+documentation) is released, with one check left.** The audit sections describe the
+repositories as they were on the audit date. Update this document at the end of each stage.
 
 Audited on 2026-12-29:
 
@@ -378,7 +378,7 @@ beingdb-mcp stops working with new BeingDB versions at that point.
 
 **Drop in Stage 5:** the older question files, which no longer match the data.
 
-**Archive in Stage 7:** beingdb-mcp and beingdb-chatbot-template. beingdb-webllm is
+**Remove from the organisation in Stage 7:** beingdb-mcp and beingdb-chatbot-template. beingdb-webllm is
 renamed, so it needs no archiving.
 
 ## Where the findings differ from the brief
@@ -575,17 +575,17 @@ same answers.
 
 ### Stage 6: deployment and documentation
 
-**Built; not yet released.** It is planned as beingdb-chatbot v0.3.0, on BeingDB and
-beingdb-wasm v0.6.1.
+**Released 2026-12-29** as beingdb-chatbot v0.3.0, on BeingDB and beingdb-wasm v0.6.1.
+REWIND's live site uses it. One check is left: following the README's guide on GitHub,
+from an empty repository.
 
 - **The chatbot's menu shows the versions** of the chatbot, BeingDB and the dataset,
   with the dataset's commit.
 - **The README's guide is a complete small chatbot** in four files. A test copies the
-  files out of the README and builds them. Publishing from a new GitHub repository by
-  following the guide has not been tried yet.
+  files out of the README and builds them.
 - **The README says what runs where**: the static site, the visitor's computer, the
   downloads from other sites, and what works offline. It also lists what each project
-  is for.
+  is for. With the model loaded and the network cut, the page still answered a question.
 
 *Done when:* someone can go from an empty repository to a published chatbot
 without OCaml or a local install; the page shows application, runtime and
@@ -594,13 +594,22 @@ resources and offline use.
 
 ### Stage 7: retirement
 
-1. Consider moving the shared response shaping into `lib/runtime`, removing the
-   `controller.ml` and `session.ml` duplication.
-2. Move the MCP prompting guide's advice into the BeingDB docs.
-3. Prepare the notices for beingdb-mcp and beingdb-chatbot-template.
+**Prepared 2026-12-29.** What remains is for the owner to move the two old repositories.
 
-*Done when:* no supported project refers to a retired interface; each old
-repository points to its replacement.
+- **beingdb-mcp and beingdb-chatbot-template leave the organisation**, because they
+  would confuse new visitors. They are transferred or made private rather than deleted,
+  so their history is kept.
+- **The organisation's front page** now starts with beingdb-chatbot, and no longer
+  mentions a server, MCP, the template or beingdb-webllm.
+- **The MCP prompting guide's advice** is in [api.md](api.md#using-a-language-model),
+  rewritten for the JavaScript API.
+- **The response code stays duplicated** in `controller.ml` and beingdb-wasm's
+  `session.ml`. The recorded responses already check that the two agree, and sharing the
+  code would mean new releases with no visible change. Reconsider it when the responses
+  next change.
+
+*Done when:* no supported project refers to a retired interface; the two old
+repositories are out of the organisation.
 
 ## Decisions made
 

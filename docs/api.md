@@ -365,6 +365,33 @@ For `judith_goddard` with a limit of 2:
 **Errors:** `invalid_value` (not a single literal), `invalid_parameter` (bad
 `limit`).
 
+## Using a language model
+
+A language model can write the queries, while BeingDB checks and answers them.
+[beingdb-chatbot](https://github.com/beingdb/beingdb-chatbot) does this in the
+browser with a small model. If you build your own, tell the model to:
+
+- **Use only the predicates in the [schema](#schema).** Their descriptions and argument
+  roles say what each means and what goes where: `created_by(Work, Artist)` puts the
+  work first, `educated_at(Person, Institution)` the person. Name variables after the
+  roles.
+- **Write one clause per line**: a `find` line, a `where` line, then the patterns and
+  comparisons.
+- **Take names from [resolve](#resolve-values-mentioned-in-text)** instead of guessing
+  them. If a name has several candidates, use the context or ask. If it has none,
+  search with [`contains`](query-language.md#text-search-contains).
+- **Count and add up in the query**, with `count`, `sum`, `avg`, `min` and `max`, not
+  from the rows.
+- **Answer only from the returned facts**, and not infer relationships they don't state.
+
+In your own code:
+
+- **[Diagnose](#diagnose-dsl) a query before running it.** A `repair` is proven, so it can
+  be applied without asking the model again. `suggestions` are only hints.
+- **Read an empty result with its `provablyEmpty` field.** If it is `true`, the query is
+  wrong. Otherwise the fact is not recorded, which does not make it false.
+- **Don't summarise a result marked `truncated`.** Page through it or narrow the query.
+
 ## Error response shapes
 
 There are two kinds of error, and they never share a shape.

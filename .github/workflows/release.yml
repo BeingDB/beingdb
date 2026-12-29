@@ -4,7 +4,7 @@
 #   Actions > Release > Run workflow            build and test only (binaries as run artifacts)
 #
 # The tag must match (version ...) in dune-project. Projects that compile facts in
-# their own GitHub Actions (such as beingdb-chatbot-template) download these
+# their own GitHub Actions (such as beingdb-chatbot) download these
 # binaries instead of building OCaml.
 #
 # Binaries are built on Ubuntu 22.04 with gmp, zstd and zlib linked
