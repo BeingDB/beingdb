@@ -415,10 +415,7 @@ cases among them moved to `test_controller.ml`. The range checks on resolve and 
 moved from the HTTP layer into `controller.ml`. A clean install no longer needs libev
 or OpenSSL.
 
-Still to confirm: the Linux release build, by running the Release workflow by hand
-(it publishes nothing without a tag). Until Stage 2b, `npm test` in beingdb-wasm
-reports `prebuilt/` as stale next to this version of beingdb, because comments in
-`lib/runtime` changed.
+Released as BeingDB v0.6.0.
 
 The plan was:
 
@@ -438,6 +435,26 @@ release binary builds without Dream; nothing in beingdb or beingdb-wasm refers t
 `beingdb serve`.
 
 ### Stage 2b: browser API (beingdb-wasm)
+
+**Done 2026-12-29**, to be released as beingdb-wasm v0.6.0, built from BeingDB
+v0.6.0. All 97 recorded responses and 93 tutorial checks pass unchanged through the
+new module, for both a fresh build and `prebuilt/`. A clean rebuild gives identical
+files. The release archive was installed in an empty project and queried REWIND from
+Node; headless Chrome does the same from a page.
+
+Differences from the plan:
+
+- `query` and the other query methods also return `ms`, the time spent in BeingDB,
+  which the pages display.
+- `load` and `predicates` return their answer directly and throw on failure. A
+  problem in a query is returned, never thrown.
+- Each `createBeingDB()` starts a separate runtime, so a page can hold more than one
+  dataset.
+- A runtime that cannot start is reported as `runtime_failed`. Before, a missing
+  `.wasm` left the page waiting.
+- Node 22.7 or later is needed.
+
+The plan was:
 
 1. Move to the BeingDB release from Stage 2a, and rebuild `prebuilt/`.
 2. Fix optional arguments and non-string input, with tests.
